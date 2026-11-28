@@ -4,6 +4,7 @@ import com.yue.jastodon.AbstractIntegrationTest;
 import com.yue.jastodon.federation.delivery.DeliveryRepository;
 import com.yue.jastodon.federation.follower.Follower;
 import com.yue.jastodon.federation.follower.FollowerRepository;
+import com.yue.jastodon.federation.following.FollowReplies;
 import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
@@ -29,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -44,6 +46,10 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
     private static final URI UNDO_ID = URI.create("https://remote.test/activities/undo-1");
     private static final Follower ALICE_FOLLOWER = new Follower(ALICE, ALICE_INBOX, FOLLOW_ID, NOW);
     private static final URI BOB = URI.create("https://remote.test/users/bob");
+    private static final URI OUR_FOLLOW_ID =
+            URI.create("https://jastodon.test/users/yue#follows/c8348a9b-7cfb-4781-9d7e-38bdd0cf441c");
+    private static final URI ACCEPT_ID = URI.create("https://remote.test/users/alice#accepts/follows/1");
+    private static final URI REJECT_ID = URI.create("https://remote.test/users/alice#rejects/follows/1");
 
     @Autowired
     ActivityHandler activityHandler;
@@ -65,6 +71,9 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
 
     @MockitoSpyBean
     FollowerRepository followerRepository;
+
+    @MockitoBean
+    FollowReplies followReplies;
 
     @BeforeEach
     void setUp() {
@@ -319,5 +328,135 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
                 ActivityObject.reference(FOLLOW_ID)));
 
         assertThat(output).contains("Undo matched no follower: actor=https://remote.test/users/alice, follow=https://remote.test/activities/follow-1");
+    }
+
+    @Test
+    void acceptOfOurFollowIsPassedOn(CapturedOutput output) {
+        when(followReplies.accept(ALICE, OUR_FOLLOW_ID)).thenReturn(true);
+
+        activityHandler.handle(new IncomingActivity(
+                ACCEPT_ID,
+                "Accept",
+                ALICE,
+                new ActivityObject(OUR_FOLLOW_ID, "Follow", YUE, ALICE)));
+
+        verify(followReplies).accept(ALICE, OUR_FOLLOW_ID);
+        assertThat(output).doesNotContain("Accept matched no follow request");
+    }
+
+    @Test
+    void acceptByLinkIsPassedOn() {
+        when(followReplies.accept(ALICE, OUR_FOLLOW_ID)).thenReturn(true);
+
+        activityHandler.handle(new IncomingActivity(
+                ACCEPT_ID,
+                "Accept",
+                ALICE,
+                ActivityObject.reference(OUR_FOLLOW_ID)));
+
+        verify(followReplies).accept(ALICE, OUR_FOLLOW_ID);
+    }
+
+    @Test
+    void rejectsAcceptWithoutObject() {
+        assertThatThrownBy(() -> activityHandler.handle(new IncomingActivity(
+                ACCEPT_ID,
+                "Accept",
+                ALICE,
+                null)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessageContaining("Accept has no object id");
+        verifyNoInteractions(followReplies);
+    }
+
+    @Test
+    void ignoresAcceptOfOtherTypes() {
+        activityHandler.handle(new IncomingActivity(
+                ACCEPT_ID,
+                "Accept",
+                ALICE,
+                new ActivityObject(OUR_FOLLOW_ID, "Like", YUE, ALICE)));
+
+        verifyNoInteractions(followReplies);
+    }
+
+    @Test
+    void logsAnAcceptThatMatchesNoFollowRequest(CapturedOutput output) {
+        when(followReplies.accept(ALICE, OUR_FOLLOW_ID)).thenReturn(false);
+
+        activityHandler.handle(new IncomingActivity(
+                ACCEPT_ID,
+                "Accept",
+                ALICE,
+                new ActivityObject(OUR_FOLLOW_ID, "Follow", YUE, ALICE)));
+
+        assertThat(output).contains("Accept matched no follow request: "
+                + "actor=https://remote.test/users/alice, "
+                + "follow=https://jastodon.test/users/yue#follows/c8348a9b-7cfb-4781-9d7e-38bdd0cf441c");
+    }
+
+    @Test
+    void rejectOfOurFollowIsPassedOn(CapturedOutput output) {
+        when(followReplies.reject(ALICE, OUR_FOLLOW_ID)).thenReturn(true);
+
+        activityHandler.handle(new IncomingActivity(
+                REJECT_ID,
+                "Reject",
+                ALICE,
+                new ActivityObject(OUR_FOLLOW_ID, "Follow", YUE, ALICE)));
+
+        verify(followReplies).reject(ALICE, OUR_FOLLOW_ID);
+        assertThat(output).doesNotContain("Reject matched no follow request");
+    }
+
+    @Test
+    void rejectByLinkIsPassedOn() {
+        when(followReplies.reject(ALICE, OUR_FOLLOW_ID)).thenReturn(true);
+
+        activityHandler.handle(new IncomingActivity(
+                REJECT_ID,
+                "Reject",
+                ALICE,
+                ActivityObject.reference(OUR_FOLLOW_ID)));
+
+        verify(followReplies).reject(ALICE, OUR_FOLLOW_ID);
+    }
+
+    @Test
+    void rejectsRejectWithoutObject() {
+        assertThatThrownBy(() -> activityHandler.handle(new IncomingActivity(
+                REJECT_ID,
+                "Reject",
+                ALICE,
+                null)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessageContaining("Reject has no object id");
+        verifyNoInteractions(followReplies);
+    }
+
+    @Test
+    void ignoresRejectOfOtherTypes() {
+        activityHandler.handle(new IncomingActivity(
+                REJECT_ID,
+                "Reject",
+                ALICE,
+                new ActivityObject(OUR_FOLLOW_ID, "Like", YUE, ALICE)));
+
+        verifyNoInteractions(followReplies);
+    }
+
+    @Test
+    void logsARejectThatMatchesNoFollowRequest(CapturedOutput output) {
+        when(followReplies.reject(ALICE, OUR_FOLLOW_ID)).thenReturn(false);
+
+        activityHandler.handle(new IncomingActivity(
+                REJECT_ID,
+                "Reject",
+                ALICE,
+                new ActivityObject(OUR_FOLLOW_ID, "Follow", YUE, ALICE)));
+
+        assertThat(output).contains("Reject matched no follow request: "
+                + "actor=https://remote.test/users/alice, "
+                + "follow=https://jastodon.test/users/yue#follows/c8348a9b-7cfb-4781-9d7e-38bdd0cf441c");
     }
 }
