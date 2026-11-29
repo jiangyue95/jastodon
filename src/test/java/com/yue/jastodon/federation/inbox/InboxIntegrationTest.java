@@ -34,6 +34,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,6 +49,8 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
     private static final URI REMOTE_ACTOR = URI.create("https://remote.test/users/alice");
     private static final URI REMOTE_KEY_ID = URI.create("https://remote.test/users/alice#main-key");
     private static final KeyPair REMOTE_KEY_PAIR = TestKeys.generateRsaKeyPair();
+    private static final URI OUR_FOLLOW_ID =
+            URI.create("https://jastodon.test/users/yue#follows/5f1d7a3e-2b8c-4e6f-9a01-3c4d5e6f7a8b");
 
     @Autowired
     RestTestClient client;
@@ -70,6 +73,8 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
     @BeforeEach
     void remoteKeyIsKnown() {
         jdbcClient.sql("DELETE FROM followers").update();
+        jdbcClient.sql("DELETE FROM follows").update();
+        jdbcClient.sql("DELETE FROM remote_accounts").update();
         when(keyFetcher.fetch(REMOTE_KEY_ID))
                 .thenReturn(new RemoteKey(REMOTE_KEY_ID, REMOTE_ACTOR, REMOTE_KEY_PAIR.getPublic()));
         when(remoteActorFetcher.fetch(REMOTE_ACTOR))
@@ -259,6 +264,86 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
         postSigned(body).expectStatus().isBadRequest();
 
         assertThat(output).contains("Inbox answered 400: Undo has no object id");
+    }
+
+    @Test
+    void signedAcceptMarksTheFollowAccepted() {
+        long aliceId = insertAlice();
+        insertPendingFollow(aliceId);
+        byte[] body = """
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "https://remote.test/users/alice#accepts/follows/1",
+                  "type": "Accept",
+                  "actor": "https://remote.test/users/alice",
+                  "object": {
+                    "id": "%s",
+                    "type": "Follow",
+                    "actor": "https://jastodon.test/users/yue",
+                    "object": "https://remote.test/users/alice"
+                  }
+                }
+                """.formatted(OUR_FOLLOW_ID).getBytes(StandardCharsets.UTF_8);
+
+        postSigned(body).expectStatus().isAccepted();
+        String state = jdbcClient.sql("SELECT state FROM follows WHERE follow_activity_id = :id")
+                .param("id", OUR_FOLLOW_ID.toString())
+                .query(String.class)
+                .single();
+        assertThat(state).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void signedRejectRemovesTheFollow() {
+        long aliceId = insertAlice();
+        insertPendingFollow(aliceId);
+        byte[] body = """
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "https://remote.test/users/alice#rejects/follows/1",
+                  "type": "Reject",
+                  "actor": "https://remote.test/users/alice",
+                  "object": {
+                    "id": "%s",
+                    "type": "Follow",
+                    "actor": "https://jastodon.test/users/yue",
+                    "object": "https://remote.test/users/alice"
+                  }
+                }
+                """.formatted(OUR_FOLLOW_ID).getBytes(StandardCharsets.UTF_8);
+
+        postSigned(body).expectStatus().isAccepted();
+
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM follows WHERE follow_activity_id = :id")
+                .param("id", OUR_FOLLOW_ID.toString())
+                .query(long.class)
+                .single()).isZero();
+    }
+
+    private long insertAlice() {
+        return jdbcClient.sql("""
+                              INSERT INTO remote_accounts (actor_id, acct, inbox, fetched_at)
+                              VALUES (:actorId, :acct, :inbox, :fetchedAt)
+                              RETURNING id
+                              """)
+                .param("actorId", REMOTE_ACTOR.toString())
+                .param("acct", "alice@remote.test")
+                .param("inbox", "https://remote.test/users/alice/inbox")
+                .param("fetchedAt", Instant.parse("2026-10-07T10:00:00Z").atOffset(ZoneOffset.UTC))
+                .query(Long.class)
+                .single();
+    }
+
+    private void insertPendingFollow(long remoteAccountId) {
+        jdbcClient.sql("""
+                       INSERT INTO follows (remote_account_id, follow_activity_id, state, requested_at)
+                       VALUES (:remoteAccountId, :followActivityId, :state, :requestedAt)
+                       """)
+                .param("remoteAccountId", remoteAccountId)
+                .param("followActivityId", OUR_FOLLOW_ID.toString())
+                .param("state", "PENDING")
+                .param("requestedAt", Instant.parse("2026-10-07T10:30:00Z").atOffset(ZoneOffset.UTC))
+                .update();
     }
 
     private RestTestClient.ResponseSpec postSigned(byte[] body) {

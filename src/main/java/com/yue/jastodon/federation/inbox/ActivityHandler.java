@@ -4,6 +4,7 @@ import com.yue.jastodon.federation.FederationProperties;
 import com.yue.jastodon.federation.delivery.DeliveryRepository;
 import com.yue.jastodon.federation.follower.Follower;
 import com.yue.jastodon.federation.follower.FollowerRepository;
+import com.yue.jastodon.federation.following.FollowReplies;
 import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
@@ -29,6 +30,7 @@ public class ActivityHandler {
     private final JsonMapper jsonMapper;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
+    private final FollowReplies followReplies;
 
     public ActivityHandler(
             FederationProperties federationProperties,
@@ -37,7 +39,8 @@ public class ActivityHandler {
             DeliveryRepository deliveryRepository,
             JsonMapper jsonMapper,
             Clock clock,
-            TransactionTemplate transactionTemplate) {
+            TransactionTemplate transactionTemplate,
+            FollowReplies followReplies) {
         this.federationProperties = federationProperties;
         this.remoteActorFetcher = remoteActorFetcher;
         this.followerRepository = followerRepository;
@@ -45,6 +48,7 @@ public class ActivityHandler {
         this.jsonMapper = jsonMapper;
         this.clock = clock;
         this.transactionTemplate = transactionTemplate;
+        this.followReplies = followReplies;
     }
 
     public void handle(IncomingActivity activity) {
@@ -52,6 +56,10 @@ public class ActivityHandler {
             handleFollow(activity);
         } else if ("Undo".equals(activity.type())) {
             handleUndo(activity);
+        } else if ("Accept".equals(activity.type())) {
+            handleAccept(activity);
+        } else if ("Reject".equals(activity.type())) {
+            handleReject(activity);
         }
     }
 
@@ -98,6 +106,30 @@ public class ActivityHandler {
         }
         if (!followerRepository.remove(undo.actor(), undo.object().id())) {
             log.info("Undo matched no follower: actor={}, follow={}", undo.actor(), undo.object().id());
+        }
+    }
+
+    private void handleAccept(IncomingActivity accept) {
+        if (accept.object() == null || accept.object().id() == null) {
+            throw new InvalidActivityException("Accept has no object id");
+        }
+        if (accept.object().type() != null && !"Follow".equals(accept.object().type())) {
+            return;
+        }
+        if (!followReplies.accept(accept.actor(), accept.object().id())) {
+            log.info("Accept matched no follow request: actor={}, follow={}", accept.actor(), accept.object().id());
+        }
+    }
+
+    private void handleReject(IncomingActivity reject) {
+        if (reject.object() == null || reject.object().id() == null) {
+            throw new InvalidActivityException("Reject has no object id");
+        }
+        if (reject.object().type() != null && !"Follow".equals(reject.object().type())) {
+            return;
+        }
+        if (!followReplies.reject(reject.actor(), reject.object().id())) {
+            log.info("Reject matched no follow request: actor={}, follow={}", reject.actor(), reject.object().id());
         }
     }
 
