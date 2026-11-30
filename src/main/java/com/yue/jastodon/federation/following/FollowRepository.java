@@ -72,7 +72,14 @@ class FollowRepository {
     }
 
     Optional<Follow> removeByRemoteAccountId(long remoteAccountId) {
-        return Optional.empty();
+        return jdbcClient.sql("""
+                              DELETE FROM follows
+                              WHERE remote_account_id = :remoteAccountId
+                              RETURNING id, remote_account_id, follow_activity_id, state, requested_at, accepted_at
+                              """)
+                .param("remoteAccountId", remoteAccountId)
+                .query(FollowRepository::mapRow)
+                .optional();
     }
 
     private static Follow mapRow(ResultSet rs, int rowNum) throws SQLException {
