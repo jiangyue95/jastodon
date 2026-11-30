@@ -71,6 +71,10 @@ class FollowRepository {
                 .update() > 0;
     }
 
+    Optional<Follow> removeByRemoteAccountId(long remoteAccountId) {
+        return Optional.empty();
+    }
+
     private static Follow mapRow(ResultSet rs, int rowNum) throws SQLException {
         OffsetDateTime acceptedAt = rs.getObject("accepted_at", OffsetDateTime.class);
         return new Follow(
