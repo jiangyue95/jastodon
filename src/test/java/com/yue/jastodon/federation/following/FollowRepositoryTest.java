@@ -140,4 +140,54 @@ class FollowRepositoryTest extends AbstractIntegrationTest {
                         REQUESTED,
                         ACCEPTED));
     }
+
+    @Test
+    void removesAndReturnsAPendingFollow() {
+        long id = followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED).orElseThrow();
+
+        assertThat(followRepository.removeByRemoteAccountId(aliceId)).contains(new Follow(
+                id,
+                aliceId,
+                FOLLOW_ID,
+                FollowState.PENDING,
+                REQUESTED,
+                null));
+        assertThat(followRepository.findByRemoteAccountId(aliceId)).isEmpty();
+    }
+
+    @Test
+    void removesAndReturnsAnAcceptedFollow() {
+        long id = followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED).orElseThrow();
+        followRepository.markAccepted(ALICE, FOLLOW_ID, ACCEPTED);
+
+        assertThat(followRepository.removeByRemoteAccountId(aliceId)).contains(new Follow(
+                id,
+                aliceId,
+                FOLLOW_ID,
+                FollowState.ACCEPTED,
+                REQUESTED,
+                ACCEPTED));
+        assertThat(followRepository.findByRemoteAccountId(aliceId)).isEmpty();
+    }
+
+    @Test
+    void removesNothingForAnAccountThatIsNotFollowed() {
+        long id = followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED).orElseThrow();
+
+        assertThat(followRepository.removeByRemoteAccountId(bobId)).isEmpty();
+        assertThat(followRepository.findByRemoteAccountId(aliceId)).contains(new Follow(
+                id,
+                aliceId,
+                FOLLOW_ID,
+                FollowState.PENDING,
+                REQUESTED,
+                null));
+    }
+
+    @Test
+    void removesAFollowOnlyOnce() {
+        followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED);
+        assertThat(followRepository.removeByRemoteAccountId(aliceId)).isPresent();
+        assertThat(followRepository.removeByRemoteAccountId(aliceId)).isEmpty();
+    }
 }

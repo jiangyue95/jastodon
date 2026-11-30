@@ -71,6 +71,17 @@ class FollowRepository {
                 .update() > 0;
     }
 
+    Optional<Follow> removeByRemoteAccountId(long remoteAccountId) {
+        return jdbcClient.sql("""
+                              DELETE FROM follows
+                              WHERE remote_account_id = :remoteAccountId
+                              RETURNING id, remote_account_id, follow_activity_id, state, requested_at, accepted_at
+                              """)
+                .param("remoteAccountId", remoteAccountId)
+                .query(FollowRepository::mapRow)
+                .optional();
+    }
+
     private static Follow mapRow(ResultSet rs, int rowNum) throws SQLException {
         OffsetDateTime acceptedAt = rs.getObject("accepted_at", OffsetDateTime.class);
         return new Follow(
