@@ -33,6 +33,7 @@ class FollowServiceTest extends AbstractIntegrationTest {
     private static final URI EXISTING_FOLLOW_ID = URI.create("https://jastodon.test/users/yue#follows/78a5baa9-95eb-481e-b9c9-f5d1c92d543b");
     private static final Instant EXISTING_REQUESTED = Instant.parse("2026-10-06T10:00:00Z");
     private static final Instant EXISTING_ACCEPTED = Instant.parse("2026-10-06T10:05:00Z");
+    private static final Instant NOW = Instant.parse("2026-10-07T10:00:00.123456Z");
 
     @Autowired
     RemoteAccountRepository remoteAccountRepository;
@@ -150,5 +151,69 @@ class FollowServiceTest extends AbstractIntegrationTest {
     @Test
     void followsNothingForAnUnknownAccount() {
         assertThat(followService.follow(aliceId + 1000)).isEmpty();
+    }
+
+    @Test
+    void unfollowsAnAcceptedFollow() {
+        followRepository.saveRequest(aliceId, EXISTING_FOLLOW_ID, EXISTING_REQUESTED);
+        followRepository.markAccepted(ALICE, EXISTING_FOLLOW_ID, EXISTING_ACCEPTED);
+
+        assertThat(followService.unfollow(aliceId)).isEqualTo(UnfollowResult.UNFOLLOWED);
+        assertThat(followRepository.findByRemoteAccountId(aliceId)).isEmpty();
+    }
+
+    @Test
+    void enqueuesTheUndoOfTheStoredFollowToTheAccountsInbox() {
+        followRepository.saveRequest(aliceId, EXISTING_FOLLOW_ID, EXISTING_REQUESTED);
+        followRepository.markAccepted(ALICE, EXISTING_FOLLOW_ID, EXISTING_ACCEPTED);
+
+        followService.unfollow(aliceId);
+
+        Map<String, Object> delivery = jdbcClient.sql("SELECT inbox, body FROM deliveries")
+                .query()
+                .singleRow();
+        assertThat(delivery).containsEntry("inbox", ALICE_INBOX.toString());
+        assertThat(jsonMapper.readTree((String)delivery.get("body"))).isEqualTo(jsonMapper.readTree("""
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "https://jastodon.test/users/yue#follows/78a5baa9-95eb-481e-b9c9-f5d1c92d543b/undo",
+                  "type": "Undo",
+                  "actor": "https://jastodon.test/users/yue",
+                  "object": {
+                    "id": "https://jastodon.test/users/yue#follows/78a5baa9-95eb-481e-b9c9-f5d1c92d543b",
+                    "type": "Follow",
+                    "actor": "https://jastodon.test/users/yue",
+                    "object": "https://mastodon.example/users/alice"
+                  }
+                }
+                """));
+        OffsetDateTime nextAttemptAt = jdbcClient.sql("SELECT next_attempt_at FROM deliveries")
+                .query((rs, rowNum) -> rs.getObject("next_attempt_at", OffsetDateTime.class))
+                .single();
+        assertThat(nextAttemptAt.toInstant()).isEqualTo(NOW);
+    }
+
+    @Test
+    void unfollowsAPendingFollow() {
+        followRepository.saveRequest(aliceId, EXISTING_FOLLOW_ID, EXISTING_REQUESTED);
+
+        assertThat(followService.unfollow(aliceId)).isEqualTo(UnfollowResult.UNFOLLOWED);
+
+        assertThat(followRepository.findByRemoteAccountId(aliceId)).isEmpty();
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM deliveries").query(Long.class).single()).isEqualTo(1L);
+    }
+
+    @Test
+    void sendsNothingWhenNotFollowing() {
+        assertThat(followService.unfollow(aliceId)).isEqualTo(UnfollowResult.NOT_FOLLOWING);
+
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM deliveries").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void unfollowsNothingForAnUnknownAccount() {
+        assertThat(followService.unfollow(aliceId + 1000)).isEqualTo(UnfollowResult.UNKNOWN_ACCOUNT);
+
+        assertThat(jdbcClient.sql("SELECT COUNT(*) FROM deliveries").query(Long.class).single()).isZero();
     }
 }

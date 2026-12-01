@@ -2,6 +2,7 @@ package com.yue.jastodon.federation.following;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,6 +30,14 @@ class FollowController {
             return ResponseEntity.status(HttpStatus.CREATED).body(body);
         }
         return ResponseEntity.ok(body);
+    }
+
+    @DeleteMapping("/following/{accountId}")
+    ResponseEntity<Void> unfollow(@PathVariable long accountId) {
+        return switch (followService.unfollow(accountId)) {
+            case UNKNOWN_ACCOUNT -> ResponseEntity.notFound().build();
+            case NOT_FOLLOWING, UNFOLLOWED -> ResponseEntity.noContent().build();
+        };
     }
 
     record FollowResponse(long accountId, FollowState state) {

@@ -69,4 +69,28 @@ class FollowService {
                 null);
         return Optional.of(new FollowResult(created, true));
     }
+
+    @Transactional
+    UnfollowResult unfollow(long remoteAccountId) {
+        Optional<RemoteAccount> found = remoteAccountRepository.findById(remoteAccountId);
+        if (found.isEmpty()) {
+            return UnfollowResult.UNKNOWN_ACCOUNT;
+        }
+        RemoteAccount account = found.get();
+
+        Optional<Follow> removed = followRepository.removeByRemoteAccountId(remoteAccountId);
+        if (removed.isEmpty()) {
+            return UnfollowResult.NOT_FOLLOWING;
+        }
+
+        FollowActivity follow = FollowActivity.withId(
+                removed.get().followActivityId(),
+                federationProperties.actorId(),
+                account.actorId());
+        deliveryRepository.enqueue(
+                account.inbox(),
+                jsonMapper.writeValueAsString(UndoFollowActivity.of(follow)),
+                clock.instant().truncatedTo(ChronoUnit.MICROS));
+        return UnfollowResult.UNFOLLOWED;
+    }
 }
