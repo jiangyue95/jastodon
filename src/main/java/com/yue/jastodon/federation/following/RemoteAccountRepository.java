@@ -64,7 +64,7 @@ class RemoteAccountRepository {
                 .optional();
     }
 
-    private static RemoteAccount mapRow(ResultSet rs, int rowNum) throws SQLException {
+    static RemoteAccount mapRow(ResultSet rs, int rowNum) throws SQLException {
         String avatarUrl = rs.getString("avatar_url");
         return new RemoteAccount(
                 rs.getLong("id"),

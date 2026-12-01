@@ -248,7 +248,7 @@ class FollowRepositoryTest extends AbstractIntegrationTest {
     void pageAfterACursorDoesNotNeedItsFollowToExist() {
         long aliceFollowId = followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED).orElseThrow();
         long bobFollowId = followRepository.saveRequest(bobId, BOB_FOLLOW_ID, REQUESTED).orElseThrow();
-        followRepository.removeByRemoteAccountId(aliceId);
+        followRepository.removeByRemoteAccountId(bobId);
 
         assertThat(followRepository.findPageAfter(bobFollowId, 10)).containsExactly(
                 new FollowedAccount(aliceFollowId, FollowState.PENDING, alice()));
