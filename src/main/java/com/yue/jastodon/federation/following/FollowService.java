@@ -10,6 +10,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -92,5 +93,13 @@ class FollowService {
                 jsonMapper.writeValueAsString(UndoFollowActivity.of(follow)),
                 clock.instant().truncatedTo(ChronoUnit.MICROS));
         return UnfollowResult.UNFOLLOWED;
+    }
+
+    FollowingPage firstFollowingPage() {
+        return new FollowingPage(List.of(), Optional.empty());
+    }
+
+    FollowingPage followingPageAfter(long followId) {
+        return new FollowingPage(List.of(), Optional.of(followId));
     }
 }

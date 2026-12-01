@@ -15,6 +15,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -215,5 +217,65 @@ class FollowServiceTest extends AbstractIntegrationTest {
         assertThat(followService.unfollow(aliceId + 1000)).isEqualTo(UnfollowResult.UNKNOWN_ACCOUNT);
 
         assertThat(jdbcClient.sql("SELECT COUNT(*) FROM deliveries").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void firstFollowingPageHoldsFortyFollowsWithoutANextCursor() {
+        List<Long> followIds = followAccounts(40);
+
+        FollowingPage page = followService.firstFollowingPage();
+
+        assertThat(followIds(page)).containsExactlyElementsOf(followIds);
+        assertThat(page.next()).isEmpty();
+    }
+
+    @Test
+    void firstFollowingPageStopsAtTheFortiethFollowWithItsIdAsTheCursor() {
+        List<Long> followIds = followAccounts(41);
+
+        FollowingPage page = followService.firstFollowingPage();
+
+        assertThat(followIds(page)).containsExactlyElementsOf(followIds.subList(0, 40));
+        assertThat(page.next()).contains(followIds.get(39));
+    }
+
+    @Test
+    void nextCursorsVisitEveryFollowOnce() {
+        List<Long> followIds = followAccounts(81);
+        List<Long> visited = new ArrayList<>();
+        List<Integer> pageSizes = new ArrayList<>();
+
+        FollowingPage page = followService.firstFollowingPage();
+        visited.addAll(followIds(page));
+        pageSizes.add(page.following().size());
+        for (int pages = 1; page.next().isPresent() && pages < 10; pages++) {
+            page = followService.followingPageAfter(page.next().get());
+            visited.addAll(followIds(page));
+            pageSizes.add(page.following().size());
+        }
+
+        assertThat(pageSizes).containsExactly(40, 40, 1);
+        assertThat(visited).containsExactlyElementsOf(followIds);
+    }
+
+    private List<Long> followAccounts(int count) {
+        List<Long> followIds = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            URI actor = URI.create("https://mastodon.example/users/user" + i);
+            long accountId = remoteAccountRepository.save(
+                    actor,
+                    "user" + i + "@mastodon.example",
+                    URI.create(actor + "/inbox"),
+                    null,
+                    null,
+                    FETCHED);
+            followIds.add(followRepository.saveRequest(
+                    accountId, URI.create("https://jastodon.test/users/yue#follows/" + i), REQUESTED).orElseThrow());
+        }
+        return followIds.reversed();
+    }
+
+    private static List<Long> followIds(FollowingPage page) {
+        return page.following().stream().map(FollowedAccount::followId).toList();
     }
 }
