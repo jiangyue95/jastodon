@@ -25,6 +25,8 @@ class FollowServiceTransactionTest extends AbstractIntegrationTest {
     private static final URI ALICE = URI.create("https://mastodon.example/users/alice");
     private static final URI ALICE_INBOX = URI.create("https://mastodon.example/users/alice/inbox");
     private static final Instant FETCHED = Instant.parse("2026-10-07T09:00:00Z");
+    private static final URI FOLLOW_ID =
+            URI.create("https://jastodon.test/users/yue#follows/78a5baa9-95eb-481e-b9c9-f5d1c92d543b");
 
     @Autowired
     FollowService followService;
@@ -72,5 +74,17 @@ class FollowServiceTransactionTest extends AbstractIntegrationTest {
                 .isInstanceOf(DataAccessResourceFailureException.class);
 
         assertThat(jdbcClient.sql("SELECT COUNT(*) FROM deliveries").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void keepsTheFollowWhenTheUndoCannotBeEnqueued() {
+        followRepository.saveRequest(aliceId, FOLLOW_ID, FETCHED);
+        doThrow(new DataAccessResourceFailureException("database down"))
+                .when(deliveryRepository).enqueue(any(), any(), any());
+
+        assertThatThrownBy(() -> followService.unfollow(aliceId))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+
+        assertThat(followRepository.findByRemoteAccountId(aliceId)).isPresent();
     }
 }

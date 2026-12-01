@@ -69,4 +69,9 @@ class FollowService {
                 null);
         return Optional.of(new FollowResult(created, true));
     }
+
+    @Transactional
+    UnfollowResult unfollow(long remoteAccountId) {
+        return null;
+    }
 }
