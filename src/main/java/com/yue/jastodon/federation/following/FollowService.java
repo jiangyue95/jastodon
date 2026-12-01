@@ -16,6 +16,8 @@ import java.util.Optional;
 @Service
 class FollowService {
 
+    private static final int PAGE_SIZE = 40;
+
     private final RemoteAccountRepository remoteAccountRepository;
     private final FollowRepository followRepository;
     private final DeliveryRepository deliveryRepository;
@@ -96,10 +98,18 @@ class FollowService {
     }
 
     FollowingPage firstFollowingPage() {
-        return new FollowingPage(List.of(), Optional.empty());
+        return toPage(followRepository.findFirstPage(PAGE_SIZE + 1));
     }
 
     FollowingPage followingPageAfter(long followId) {
-        return new FollowingPage(List.of(), Optional.of(followId));
+        return toPage(followRepository.findPageAfter(followId, PAGE_SIZE + 1));
+    }
+
+    private static FollowingPage toPage(List<FollowedAccount> fetched) {
+        if (fetched.size() <= PAGE_SIZE) {
+            return new FollowingPage(fetched, Optional.empty());
+        }
+        List<FollowedAccount> following = fetched.subList(0, PAGE_SIZE);
+        return new FollowingPage(following, Optional.of(following.getLast().followId()));
     }
 }
