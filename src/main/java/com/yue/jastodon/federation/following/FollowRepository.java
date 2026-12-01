@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -80,6 +81,14 @@ class FollowRepository {
                 .param("remoteAccountId", remoteAccountId)
                 .query(FollowRepository::mapRow)
                 .optional();
+    }
+
+    List<FollowedAccount> findFirstPage(int limit) {
+        return List.of();
+    }
+
+    List<FollowedAccount> findPageAfter(long followId, int limit) {
+        return List.of();
     }
 
     private static Follow mapRow(ResultSet rs, int rowNum) throws SQLException {
