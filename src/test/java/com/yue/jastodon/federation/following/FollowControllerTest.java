@@ -20,6 +20,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -127,5 +128,63 @@ class FollowControllerTest extends AbstractIntegrationTest {
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(followService);;
+    }
+
+    @Test
+    void unfollowsAnAccount() throws Exception {
+        when(followService.unfollow(42)).thenReturn(UnfollowResult.UNFOLLOWED);
+
+        mockMvc.perform(delete("/following/42")
+                        .with(oauth2Login())
+                        .with(csrf()))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(followService).unfollow(42);
+    }
+
+    @Test
+    void answersNoContentWhenTheAccountIsNotFollowed() throws Exception {
+        when(followService.unfollow(42)).thenReturn(UnfollowResult.NOT_FOLLOWING);
+
+        mockMvc.perform(delete("/following/42")
+                        .with(oauth2Login())
+                        .with(csrf()))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(followService).unfollow(42);
+    }
+
+    @Test
+    void answersNotFoundWhenUnfollowingAnUnknownAccount() throws Exception {
+        when(followService.unfollow(42)).thenReturn(UnfollowResult.UNKNOWN_ACCOUNT);
+
+        mockMvc.perform(delete("/following/42")
+                        .with(oauth2Login())
+                        .with(csrf()))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(""));
+
+        verify(followService).unfollow(42);
+    }
+
+    @Test
+    void answersUnauthorizedToAnAnonymousUnfollowWithACsrfToken() throws Exception {
+        mockMvc.perform(delete("/following/42")
+                        .with(csrf()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().string(""));
+
+        verifyNoInteractions(followService);
+    }
+
+    @Test
+    void rejectsALoggedInUnfollowWithoutACsrfToken() throws Exception {
+        mockMvc.perform(delete("/following/42")
+                        .with(oauth2Login()))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(followService);
     }
 }
