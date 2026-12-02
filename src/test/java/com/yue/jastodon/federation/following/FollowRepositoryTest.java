@@ -28,6 +28,11 @@ class FollowRepositoryTest extends AbstractIntegrationTest {
     private static final Instant REQUESTED = Instant.parse("2026-10-07T10:00:00Z");
     private static final Instant LATER_REQUESTED = Instant.parse("2026-10-07T10:01:00Z");
     private static final Instant ACCEPTED = Instant.parse("2026-10-07T10:05:00Z");
+    private static final URI ALICE_AVATAR = URI.create("https://files.mastodon.example/avatars/alice.png");
+    private static final URI CAROL = URI.create("https://files.mastodon.example/users/carol");
+    private static final URI CAROL_INBOX = URI.create("https://files.mastodon.example/users/carol/inbox");
+    private static final URI BOB_FOLLOW_ID = URI.create("https://jastodon.test/activities/follow-bob");
+    private static final URI CAROL_FOLLOW_ID = URI.create("https://jastodon.test/activities/follow-carol");
 
     @Autowired
     FollowRepository followRepository;
@@ -189,5 +194,73 @@ class FollowRepositoryTest extends AbstractIntegrationTest {
         followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED);
         assertThat(followRepository.removeByRemoteAccountId(aliceId)).isPresent();
         assertThat(followRepository.removeByRemoteAccountId(aliceId)).isEmpty();
+    }
+
+    @Test
+    void firstPageListsTheNewestFollowFirstWithItsAccount() {
+        remoteAccountRepository.save(ALICE, "alice@mastodon.example", ALICE_INBOX, "Alice", ALICE_AVATAR, FETCHED);
+        long aliceFollowId = followRepository.saveRequest(aliceId, FOLLOW_ID, LATER_REQUESTED).orElseThrow();
+        long bobFollowId = followRepository.saveRequest(bobId, BOB_FOLLOW_ID, REQUESTED).orElseThrow();
+        followRepository.markAccepted(BOB, BOB_FOLLOW_ID, ACCEPTED);
+
+        assertThat(followRepository.findFirstPage(10)).containsExactly(
+                new FollowedAccount(bobFollowId, FollowState.ACCEPTED, bob()),
+                new FollowedAccount(aliceFollowId, FollowState.PENDING, new RemoteAccount(
+                        aliceId,
+                        ALICE,
+                        "alice@mastodon.example",
+                        ALICE_INBOX,
+                        "Alice",
+                        ALICE_AVATAR,
+                        FETCHED)));
+    }
+
+    @Test
+    void firstPageHoldsAtMostTheLimit() {
+        followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED);
+        long bobFollowId = followRepository.saveRequest(bobId, BOB_FOLLOW_ID, REQUESTED).orElseThrow();
+
+        assertThat(followRepository.findFirstPage(1)).containsExactly(
+                new FollowedAccount(bobFollowId, FollowState.PENDING, bob()));
+    }
+
+    @Test
+    void pageAfterACursorHoldsTheOlderFollows() {
+        long aliceFollowId = followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED).orElseThrow();
+        long bobFollowId = followRepository.saveRequest(bobId, BOB_FOLLOW_ID, REQUESTED).orElseThrow();
+
+        assertThat(followRepository.findPageAfter(bobFollowId, 10)).containsExactly(
+                new FollowedAccount(aliceFollowId, FollowState.PENDING, alice()));
+    }
+
+    @Test
+    void pageAfterACursorHoldsAtMostTheLimit() {
+        long carolId = remoteAccountRepository.save(
+                CAROL, "carol@mastodon.example", CAROL_INBOX, null, null, FETCHED);
+        followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED);
+        long bobFollowId = followRepository.saveRequest(bobId, BOB_FOLLOW_ID, REQUESTED).orElseThrow();
+        long carolFollowId = followRepository.saveRequest(carolId, CAROL_FOLLOW_ID, REQUESTED).orElseThrow();
+
+        assertThat(followRepository.findPageAfter(carolFollowId, 1)).containsExactly(new FollowedAccount(bobFollowId, FollowState.PENDING, bob()));
+    }
+
+    @Test
+    void pageAfterACursorDoesNotNeedItsFollowToExist() {
+        long aliceFollowId = followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED).orElseThrow();
+        long bobFollowId = followRepository.saveRequest(bobId, BOB_FOLLOW_ID, REQUESTED).orElseThrow();
+        followRepository.removeByRemoteAccountId(bobId);
+
+        assertThat(followRepository.findPageAfter(bobFollowId, 10)).containsExactly(
+                new FollowedAccount(aliceFollowId, FollowState.PENDING, alice()));
+    }
+
+    private RemoteAccount alice() {
+        return new RemoteAccount(
+                aliceId, ALICE, "alice@mastodon.example", ALICE_INBOX, null, null, FETCHED);
+    }
+
+    private RemoteAccount bob() {
+        return new RemoteAccount(
+                bobId, BOB, "bob@mastodon.example", BOB_INBOX, null, null, FETCHED);
     }
 }

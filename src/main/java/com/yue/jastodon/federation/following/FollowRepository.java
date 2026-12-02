@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -82,6 +83,36 @@ class FollowRepository {
                 .optional();
     }
 
+    List<FollowedAccount> findFirstPage(int limit) {
+        return jdbcClient.sql("""
+                              SELECT f.id AS follow_id, f.state,
+                                     a.id, a.actor_id, a.acct, a.inbox, a.name, a.avatar_url, a.fetched_at
+                              FROM follows f
+                              JOIN remote_accounts a ON a.id = f.remote_account_id
+                              ORDER BY f.id DESC
+                              LIMIT :limit
+                              """)
+                .param("limit", limit)
+                .query(FollowRepository::mapFollowedAccount)
+                .list();
+    }
+
+    List<FollowedAccount> findPageAfter(long followId, int limit) {
+        return jdbcClient.sql("""
+                              SELECT f.id AS follow_id, f.state,
+                                     a.id, a.actor_id, a.acct, a.inbox, a.name, a.avatar_url, a.fetched_at
+                              FROM follows f
+                              JOIN remote_accounts a ON a.id = f.remote_account_id
+                              WHERE f.id < :followId
+                              ORDER BY f.id DESC
+                              LIMIT :limit
+                              """)
+                .param("followId", followId)
+                .param("limit", limit)
+                .query(FollowRepository::mapFollowedAccount)
+                .list();
+    }
+
     private static Follow mapRow(ResultSet rs, int rowNum) throws SQLException {
         OffsetDateTime acceptedAt = rs.getObject("accepted_at", OffsetDateTime.class);
         return new Follow(
@@ -91,5 +122,12 @@ class FollowRepository {
                 FollowState.valueOf(rs.getString("state")),
                 rs.getObject("requested_at", OffsetDateTime.class).toInstant(),
                 acceptedAt == null ? null : acceptedAt.toInstant());
+    }
+
+    private static FollowedAccount mapFollowedAccount(ResultSet rs, int rowNum) throws SQLException {
+        return new FollowedAccount(
+                rs.getLong("follow_id"),
+                FollowState.valueOf(rs.getString("state")),
+                RemoteAccountRepository.mapRow(rs, rowNum));
     }
 }

@@ -10,10 +10,13 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 
 @Service
 class FollowService {
+
+    private static final int PAGE_SIZE = 40;
 
     private final RemoteAccountRepository remoteAccountRepository;
     private final FollowRepository followRepository;
@@ -92,5 +95,21 @@ class FollowService {
                 jsonMapper.writeValueAsString(UndoFollowActivity.of(follow)),
                 clock.instant().truncatedTo(ChronoUnit.MICROS));
         return UnfollowResult.UNFOLLOWED;
+    }
+
+    FollowingPage firstFollowingPage() {
+        return toPage(followRepository.findFirstPage(PAGE_SIZE + 1));
+    }
+
+    FollowingPage followingPageAfter(long followId) {
+        return toPage(followRepository.findPageAfter(followId, PAGE_SIZE + 1));
+    }
+
+    private static FollowingPage toPage(List<FollowedAccount> fetched) {
+        if (fetched.size() <= PAGE_SIZE) {
+            return new FollowingPage(fetched, Optional.empty());
+        }
+        List<FollowedAccount> following = fetched.subList(0, PAGE_SIZE);
+        return new FollowingPage(following, Optional.of(following.getLast().followId()));
     }
 }
