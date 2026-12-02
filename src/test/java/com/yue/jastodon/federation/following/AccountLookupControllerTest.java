@@ -17,6 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -52,7 +53,8 @@ class AccountLookupControllerTest extends AbstractIntegrationTest {
 
     @Test
     void returnsTheAccount() throws Exception {
-        when(accountLookupService.lookup(ALICE_ACCT)).thenReturn(ALICE);
+        when(accountLookupService.lookup(ALICE_ACCT))
+                .thenReturn(new LookedUpAccount(ALICE, Optional.empty()));
 
         String body = mockMvc.perform(get("/accounts/lookup")
                         .param("acct", "@alice@mastodon.social")
@@ -65,24 +67,29 @@ class AccountLookupControllerTest extends AbstractIntegrationTest {
 
         assertThat(jsonMapper.readTree(body)).isEqualTo(jsonMapper.readTree("""
                 {
-                  "id": 42,
-                  "acct": "alice@mastodon.social",
-                  "name": "Alice Liddell",
-                  "avatarUrl": "https://files.mastodon.social/avatars/alice.png"
+                  "account": {
+                    "id": 42,
+                    "acct": "alice@mastodon.social",
+                    "name": "Alice Liddell",
+                    "avatarUrl": "https://files.mastodon.social/avatars/alice.png"
+                  },
+                  "state": null
                 }
                 """));
     }
 
     @Test
     void answersNullsWithoutNameOrAvatar() throws Exception {
-        when(accountLookupService.lookup(ALICE_ACCT)).thenReturn(new RemoteAccount(
-                42,
-                URI.create("https://mastodon.social/users/alice"),
-                "alice@mastodon.social",
-                URI.create("https://mastodon.social/users/alice/inbox"),
-                null,
-                null,
-                Instant.parse("2026-10-07T10:00:00Z")));
+        when(accountLookupService.lookup(ALICE_ACCT)).thenReturn(new LookedUpAccount(
+                new RemoteAccount(
+                        42,
+                        URI.create("https://mastodon.social/users/alice"),
+                        "alice@mastodon.social",
+                        URI.create("https://mastodon.social/users/alice/inbox"),
+                        null,
+                        null,
+                        Instant.parse("2026-10-07T10:00:00Z")),
+                Optional.empty()));
 
         String body = mockMvc.perform(get("/accounts/lookup")
                         .param("acct", "@alice@mastodon.social")
@@ -95,12 +102,31 @@ class AccountLookupControllerTest extends AbstractIntegrationTest {
 
         assertThat(jsonMapper.readTree(body)).isEqualTo(jsonMapper.readTree("""
                 {
-                  "id": 42,
-                  "acct": "alice@mastodon.social",
-                  "name": null,
-                  "avatarUrl": null
+                  "account": {
+                    "id": 42,
+                    "acct": "alice@mastodon.social",
+                    "name": null,
+                    "avatarUrl": null
+                  },
+                  "state": null
                 }
                 """));
+    }
+
+    @Test
+    void returnsTheFollowState() throws Exception {
+        when(accountLookupService.lookup(ALICE_ACCT))
+                .thenReturn(new LookedUpAccount(ALICE, Optional.of(FollowState.PENDING)));
+
+        String body = mockMvc.perform(get("/accounts/lookup")
+                        .param("acct", "alice@mastodon.social")
+                        .with(oauth2Login()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(jsonMapper.readTree(body).get("state")).isEqualTo(jsonMapper.readTree("\"PENDING\""));
     }
 
     @Test

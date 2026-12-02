@@ -36,8 +36,8 @@ class AccountLookupController {
         if (parsed.get().host().equalsIgnoreCase(federationProperties.baseUrl().getHost())) {
             return ResponseEntity.badRequest().build();
         }
-        RemoteAccount account = accountLookupService.lookup(parsed.get());
-        return ResponseEntity.ok(AccountResponse.of(account));
+        LookedUpAccount found = accountLookupService.lookup(parsed.get());
+        return ResponseEntity.ok(AccountResponse.of(found.account()));
     }
 
     @ExceptionHandler(RemoteFetchException.class)
