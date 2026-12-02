@@ -36,6 +36,14 @@ class AccountLookupServiceTest extends AbstractIntegrationTest {
     private static final URI ALICE_RELATIVE = URI.create("/users/alice");
     private static final URI ALICE_INBOX = URI.create("https://mastodon.social/users/alice/inbox");
     private static final URI ALICE_AVATAR = URI.create("https://mastodon.social/avatars/alice.png");
+    private static final URI FOLLOW_ID =
+            URI.create("https://jastodon.test/users/yue#follows/7c1e2f4a-0b6d-4c39-9a8e-5d2b1f3e6a90");
+    private static final Instant EARLIER_FETCH = Instant.parse("2026-10-06T09:00:00Z");
+    private static final Instant REQUESTED = Instant.parse("2026-10-06T10:00:00Z");
+    private static final Instant ACCEPTED = Instant.parse("2026-10-06T10:05:00Z");
+
+    @Autowired
+    FollowRepository followRepository;
 
     @Autowired
     RemoteAccountRepository remoteAccountRepository;
@@ -53,7 +61,7 @@ class AccountLookupServiceTest extends AbstractIntegrationTest {
         jdbcClient.sql("DELETE FROM follows").update();
         jdbcClient.sql("DELETE FROM remote_accounts").update();
         accountLookupService = new AccountLookupService(
-                webFingerClient, remoteActorFetcher, remoteAccountRepository, CLOCK);
+                webFingerClient, remoteActorFetcher, followRepository, remoteAccountRepository, CLOCK);
     }
 
     @Test
@@ -63,17 +71,42 @@ class AccountLookupServiceTest extends AbstractIntegrationTest {
         when(remoteActorFetcher.fetch(ALICE))
                 .thenReturn(new RemoteActor(ALICE, ALICE_INBOX, "Alice Liddell", ALICE_AVATAR));
 
-        RemoteAccount result = accountLookupService.lookup(ALICE_ACCT);
+        LookedUpAccount result = accountLookupService.lookup(ALICE_ACCT);
 
-        assertThat(remoteAccountRepository.findByActorId(ALICE)).contains(result);
-        assertThat(result).isEqualTo(new RemoteAccount(
-                result.id(),
+        assertThat(remoteAccountRepository.findByActorId(ALICE)).contains(result.account());
+        assertThat(result.account()).isEqualTo(new RemoteAccount(
+                result.account().id(),
                 ALICE,
                 "Alice@mastodon.social",
                 ALICE_INBOX,
                 "Alice Liddell",
                 ALICE_AVATAR,
                 Instant.parse("2026-10-07T10:00:00.123456Z")));
+        assertThat(result.followState()).isEmpty();
+    }
+
+    @Test
+    void returnsThePendingStateOfAFollowedAccount() {
+        long aliceId = remoteAccountRepository.save(
+                ALICE, "alice@mastodon.social", ALICE_INBOX, null, null, EARLIER_FETCH);
+        followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED);
+        stubAlice();
+
+        LookedUpAccount result = accountLookupService.lookup(ALICE_ACCT);
+
+        assertThat(result.account().id()).isEqualTo(aliceId);
+        assertThat(result.followState()).contains(FollowState.PENDING);
+    }
+
+    @Test
+    void returnsTheAcceptedStateOfAFollowedAccount() {
+        long aliceId = remoteAccountRepository.save(
+                ALICE, "alice@mastodon.social", ALICE_INBOX, null, null, EARLIER_FETCH);
+        followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED);
+        followRepository.markAccepted(ALICE, FOLLOW_ID, ACCEPTED);
+        stubAlice();
+
+        assertThat(accountLookupService.lookup(ALICE_ACCT).followState()).contains(FollowState.ACCEPTED);
     }
 
     @Test
@@ -139,5 +172,11 @@ class AccountLookupServiceTest extends AbstractIntegrationTest {
                 .hasMessage("WebFinger for alice@mastodon.social points to an actor on another host: /users/alice");
         verifyNoInteractions(remoteActorFetcher);
         assertThat(jdbcClient.sql("SELECT COUNT(*) FROM remote_accounts").query(Long.class).single()).isZero();
+    }
+
+    private void stubAlice() {
+        when(webFingerClient.resolve(ALICE_ACCT)).thenReturn(new WebFingerAccount(ALICE_ACCT, ALICE));
+        when(remoteActorFetcher.fetch(ALICE))
+                .thenReturn(new RemoteActor(ALICE, ALICE_INBOX, "Alice Liddell", ALICE_AVATAR));
     }
 }

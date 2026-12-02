@@ -9,7 +9,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.net.URI;
 import java.util.List;
 import java.util.Optional;
 
@@ -61,27 +60,11 @@ class FollowController {
     record FollowResponse(long accountId, FollowState state) {
     }
 
-    record FollowingResponse(List<Item> following, String next) {
+    record FollowingResponse(List<AccountItem> following, String next) {
         static FollowingResponse of(FollowingPage page) {
             return new FollowingResponse(
-                    page.following().stream().map(Item::of).toList(),
+                    page.following().stream().map(AccountItem::of).toList(),
                     page.next().map(String::valueOf).orElse(null));
         }
-    }
-
-    record Item(AccountResponse account, FollowState state) {
-        static Item of(FollowedAccount followed) {
-            RemoteAccount account = followed.account();
-            return new Item(
-                    new AccountResponse(
-                            account.id(),
-                            account.acct(),
-                            account.name(),
-                            account.avatarUrl()),
-                    followed.state());
-        }
-    }
-
-    record AccountResponse(long id, String acct, String name, URI avatarUrl) {
     }
 }
