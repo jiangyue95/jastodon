@@ -45,7 +45,9 @@ class AccountLookupService {
         RemoteActor actor = remoteActorFetcher.fetch(found.actorId());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         long id = remoteAccountRepository.save(actor.id(), handle, actor.inbox(), actor.name(), actor.avatarUrl(), now);
-        RemoteAccount account = new RemoteAccount(id, actor.id(), handle, actor.inbox(), actor.name(), actor.avatarUrl(), now);
-        return new LookedUpAccount(account, Optional.empty());
+        RemoteAccount account = new RemoteAccount(
+                id, actor.id(), handle, actor.inbox(), actor.name(), actor.avatarUrl(), now);
+        Optional<FollowState> followState = followRepository.findByRemoteAccountId(id).map(Follow::state);
+        return new LookedUpAccount(account, followState);
     }
 }

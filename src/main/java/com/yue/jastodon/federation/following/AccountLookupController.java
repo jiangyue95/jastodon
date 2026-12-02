@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.net.URI;
 import java.util.Optional;
 
 @RestController
@@ -28,7 +27,7 @@ class AccountLookupController {
     }
 
     @GetMapping("/accounts/lookup")
-    ResponseEntity<AccountResponse> lookup(@RequestParam String acct) {
+    ResponseEntity<AccountItem> lookup(@RequestParam String acct) {
         Optional<Acct> parsed = Acct.parse(acct);
         if (parsed.isEmpty()) {
             return ResponseEntity.badRequest().build();
@@ -37,7 +36,7 @@ class AccountLookupController {
             return ResponseEntity.badRequest().build();
         }
         LookedUpAccount found = accountLookupService.lookup(parsed.get());
-        return ResponseEntity.ok(AccountResponse.of(found.account()));
+        return ResponseEntity.ok(AccountItem.of(found));
     }
 
     @ExceptionHandler(RemoteFetchException.class)
