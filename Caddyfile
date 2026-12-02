@@ -2,8 +2,10 @@
   @oldPage path /compose /compose/*
   redir @oldPage /
 
-  @page path / /assets/* /favicon.svg
+  @page path / /search /assets/* /favicon.svg
   handle @page {
+    @route not path /assets/* /favicon.svg
+    rewrite @route /index.html
     header {
       X-Frame-Options DENY
       X-Content-Type-Options nosniff
@@ -20,3 +22,27 @@
     reverse_proxy app:8080
   }
 }
+/ 200
+/search 200
+/search?q=alice@mastodon.social 200
+/search/x 302 https://localhost/oauth2/authorization/github
+/index.html 302 https://localhost/oauth2/authorization/github
+/assets/index-CSfxVVm9.js 200
+/favicon.svg 200
+/users/yue 200
+/csrf 401
+❯ cmp <(curl -sk https://localhost/search) <(curl -sk https://localhost/)
+❯ curl -skI "https://localhost/search"
+HTTP/2 200
+accept-ranges: bytes
+alt-svc: h3=":443"; ma=2592000
+cache-control: no-cache
+content-type: text/html; charset=utf-8
+etag: "dnal4n1ozzdt-cq"
+last-modified: Wed, 02 Dec 2026 22:03:20 GMT
+server: Caddy
+vary: Accept-Encoding
+x-content-type-options: nosniff
+x-frame-options: DENY
+content-length: 458
+date: Wed, 02 Dec 2026 23:31:44 GMT
