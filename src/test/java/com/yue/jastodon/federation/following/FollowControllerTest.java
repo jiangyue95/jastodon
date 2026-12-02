@@ -226,7 +226,7 @@ class FollowControllerTest extends AbstractIntegrationTest {
                         "id": 42,
                         "acct": "alice@mastodon.example",
                         "name": "Alice",
-                        "avatarUrl": "https://files.mastodon.example/avatar/alice.png",
+                        "avatarUrl": "https://files.mastodon.example/avatar/alice.png"
                       },
                       "state": "ACCEPTED"
                     },
@@ -235,7 +235,7 @@ class FollowControllerTest extends AbstractIntegrationTest {
                         "id": 43,
                         "acct": "bob@mastodon.example",
                         "name": null,
-                        "avatarUrl": null,
+                        "avatarUrl": null
                       },
                       "state": "PENDING"
                     }

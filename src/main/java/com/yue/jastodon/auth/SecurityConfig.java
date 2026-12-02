@@ -68,6 +68,7 @@ public class SecurityConfig {
                                 PathPatternRequestMatcher.pathPattern("/profile"),
                                 PathPatternRequestMatcher.pathPattern("/profile/avatar"),
                                 PathPatternRequestMatcher.pathPattern("/accounts/lookup"),
+                                PathPatternRequestMatcher.pathPattern("/following"),
                                 PathPatternRequestMatcher.pathPattern("/following/*")))
                 .defaultEntryPoint(new LoginUrlAuthenticationEntryPoint("/oauth2/authorization/github"))
                 .build();
