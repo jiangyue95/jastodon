@@ -37,16 +37,12 @@ class AccountLookupController {
             return ResponseEntity.badRequest().build();
         }
         RemoteAccount account = accountLookupService.lookup(parsed.get());
-        return ResponseEntity.ok(new AccountResponse(
-                account.id(), account.acct(), account.name(), account.avatarUrl()));
+        return ResponseEntity.ok(AccountResponse.of(account));
     }
 
     @ExceptionHandler(RemoteFetchException.class)
     ResponseEntity<Void> notFound(RemoteFetchException e) {
         log.warn("Account lookup answered 404: {}", e.getMessage());
         return ResponseEntity.notFound().build();
-    }
-
-    record AccountResponse(long id, String acct, String name, URI avatarUrl) {
     }
 }
