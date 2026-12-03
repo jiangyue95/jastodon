@@ -2,7 +2,7 @@
   @oldPage path /compose /compose/*
   redir @oldPage /
 
-  @page path / /search /assets/* /favicon.svg
+  @page path / /search /@* /assets/* /favicon.svg
   handle @page {
     @route not path /assets/* /favicon.svg
     rewrite @route /index.html
