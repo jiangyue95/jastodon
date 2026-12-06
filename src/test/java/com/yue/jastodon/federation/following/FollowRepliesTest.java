@@ -48,6 +48,7 @@ class FollowRepliesTest extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         jdbcClient.sql("DELETE FROM follows").update();
+        jdbcClient.sql("DELETE FROM remote_notes").update();
         jdbcClient.sql("DELETE FROM remote_accounts").update();
         aliceId = remoteAccountRepository.save(ALICE, "alice@mastodon.example", ALICE_INBOX, null, null, FETCHED);
         followRowId = followRepository.saveRequest(aliceId, FOLLOW_ID, REQUESTED).orElseThrow();

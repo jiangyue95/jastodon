@@ -32,6 +32,7 @@ class RemoteAccountRepositoryTest extends AbstractIntegrationTest {
     @BeforeEach
     void emptyTable() {
         jdbcClient.sql("DELETE FROM follows").update();
+        jdbcClient.sql("DELETE FROM remote_notes").update();
         jdbcClient.sql("DELETE FROM remote_accounts").update();
     }
 
