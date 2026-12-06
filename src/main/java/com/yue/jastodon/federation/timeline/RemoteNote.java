@@ -10,6 +10,6 @@ record RemoteNote(UUID id,
                   URI url,
                   String summary,
                   String untrustedHtml,
-                  Instant publishAt,
+                  Instant published,
                   Instant receivedAt) {
 }
