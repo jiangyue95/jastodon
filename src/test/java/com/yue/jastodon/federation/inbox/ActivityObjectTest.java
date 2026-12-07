@@ -74,7 +74,7 @@ class ActivityObjectTest {
             "{\"to\": [\"https://www.w3.org/ns/activitystreams#Public\"]}",
             "{\"to\": \"https://www.w3.org/ns/activitystreams#Public\"}",
             "{\"cc\": [\"https://remote.test/users/alice/followers\", " +
-                    "\"https://www.w3.org/ns/activitystreamss#Public\"]}",
+                    "\"https://www.w3.org/ns/activitystreams#Public\"]}",
             "{\"to\": [\"as:Public\"]}",
             "{\"to\": [\"Public\"]}",
             "{\"to\": [{\"id\": \"https://www.w3.org/ns/activitystreams#Public\"}]}",
