@@ -15,6 +15,6 @@ public class FollowedAccounts {
     }
 
     public Optional<Long> acceptedAccountId(URI actorId) {
-        return Optional.empty();
+        return followRepository.findAcceptedAccountId(actorId);
     }
 }
