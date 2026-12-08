@@ -10,7 +10,6 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.net.URI;
-import java.rmi.Remote;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;

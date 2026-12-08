@@ -113,6 +113,20 @@ class FollowRepository {
                 .list();
     }
 
+    Optional<Long> findAcceptedAccountId(URI actorId) {
+        return jdbcClient.sql("""
+                              SELECT a.id
+                              FROM remote_accounts as a
+                              JOIN follows f on f.remote_account_id = a.id
+                              WHERE a.actor_id = :actorId
+                                AND f.state =:state
+                              """)
+                .param("actorId", actorId.toString())
+                .param("state", FollowState.ACCEPTED.name())
+                .query(Long.class)
+                .optional();
+    }
+
     private static Follow mapRow(ResultSet rs, int rowNum) throws SQLException {
         OffsetDateTime acceptedAt = rs.getObject("accepted_at", OffsetDateTime.class);
         return new Follow(
