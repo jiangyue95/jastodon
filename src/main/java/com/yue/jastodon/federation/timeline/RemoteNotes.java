@@ -30,14 +30,14 @@ public class RemoteNotes {
                 idGenerator.generateId(),
                 remoteAccountId,
                 note.uri(),
-                httpUrlOnTheHost(note.uri(), note.url()),
+                httpsUrlOnTheHost(note.uri(), note.url()),
                 summaryOrNull(note.summary()),
                 note.untrustedHtml(),
                 checkedPublished(note.published(), receivedAt),
                 receivedAt));
     }
 
-    private static URI httpUrlOnTheHost(URI uri, URI url) {
+    private static URI httpsUrlOnTheHost(URI uri, URI url) {
         if (url == null || !"https".equalsIgnoreCase(url.getScheme()) || url.getHost() == null) {
             return null;
         }
