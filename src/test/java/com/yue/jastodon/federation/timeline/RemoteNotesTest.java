@@ -79,7 +79,7 @@ class RemoteNotesTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void replacesAPublishedTimeMoreThanOneHoutAhead() {
+    void replacesAPublishedTimeMoreThanOneHourAhead() {
         Instant tooFarAhead = Instant.parse("2026-10-07T11:00:05.123457Z");
 
         assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, tooFarAhead))).isTrue();
