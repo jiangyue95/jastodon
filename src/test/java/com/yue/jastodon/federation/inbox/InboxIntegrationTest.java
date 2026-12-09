@@ -34,8 +34,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -321,6 +323,57 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
                 .single()).isZero();
     }
 
+    @Test
+    void signedCreateStoresThePublicNoteOfAFollowedAccount() {
+        long aliceId = insertAlice();
+        insertAcceptedFollow(aliceId);
+        byte[] body = """
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "https://remote.test/users/alice/statuses/1/activity",
+                  "type": "Create",
+                  "actor": "https://remote.test/users/alice",
+                  "published": "2026-10-07T09:59:59Z",
+                  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                  "cc": ["https://remote.test/users/alice/followers"],
+                  "object": {
+                    "id": "https://remote.test/users/alice/statuses/1",
+                    "type": "Note",
+                    "attributedTo": "https://remote.test/users/alice",
+                    "content": "<p>Hello <b>world</b></p>",
+                    "summary": null,
+                    "published": "2026-10-07T09:59:59Z",
+                    "url": "https://remote.test/@alice/1",
+                    "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                    "cc": ["https://remote.test/users/alice/followers"],
+                    "inReplyTo": null
+                  }
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+        postSigned(body).expectStatus().isAccepted();
+
+        Map<String, Object> note = jdbcClient.sql("""
+                                                  SELECT remote_account_id, url, summary, untrusted_html
+                                                  FROM remote_notes
+                                                  WHERE uri = :uri
+                                                  """)
+                .param("uri", "https://remote.test/users/alice/statuses/1")
+                .query()
+                .singleRow();
+        assertThat(note)
+                .containsEntry("remote_account_id", aliceId)
+                .containsEntry("url", "https://remote.test/@alice/1")
+                .containsEntry("summary", null)
+                .containsEntry("untrusted_html", "<p>Hello <b>world</b></p>");
+        Instant published = jdbcClient.sql("SELECT published FROM remote_notes WHERE uri = :uri")
+                .param("uri", "https://remote.test/users/alice/statuses/1")
+                .query((rs, rowNum) -> rs.getObject("published", OffsetDateTime.class)
+                        .toInstant())
+                .single();
+        assertThat(published).isEqualTo(Instant.parse("2026-10-07T09:59:59Z"));
+    }
+
     private long insertAlice() {
         return jdbcClient.sql("""
                               INSERT INTO remote_accounts (actor_id, acct, inbox, fetched_at)
@@ -344,6 +397,19 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
                 .param("followActivityId", OUR_FOLLOW_ID.toString())
                 .param("state", "PENDING")
                 .param("requestedAt", Instant.parse("2026-10-07T10:30:00Z").atOffset(ZoneOffset.UTC))
+                .update();
+    }
+
+    private void insertAcceptedFollow(long remoteAccountId) {
+        jdbcClient.sql("""
+                       INSERT INTO follows (remote_account_id, follow_activity_id, state, requested_at, accepted_at)
+                       VALUES (:remoteAccountId, :followActivityId, :state, :requestedAt, :acceptedAt)
+                       """)
+                .param("remoteAccountId", remoteAccountId)
+                .param("followActivityId", OUR_FOLLOW_ID.toString())
+                .param("state", "ACCEPTED")
+                .param("requestedAt", Instant.parse("2026-10-07T10:30:00Z").atOffset(ZoneOffset.UTC))
+                .param("acceptedAt", Instant.parse("2026-10-07T10:31:00Z").atOffset(ZoneOffset.UTC))
                 .update();
     }
 
