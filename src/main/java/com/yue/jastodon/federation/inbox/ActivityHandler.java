@@ -181,6 +181,10 @@ public class ActivityHandler {
     }
 
     private void handleDelete(IncomingActivity delete) {
+        if (delete.object() == null || delete.object().id() == null) {
+            throw new InvalidActivityException("Delete has no object id");
+        }
+        remoteNotes.delete(delete.actor(), delete.object().id());
     }
 
     private RemoteActor fetchActor(URI actorId) {
