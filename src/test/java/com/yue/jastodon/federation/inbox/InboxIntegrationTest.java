@@ -76,6 +76,7 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
     void remoteKeyIsKnown() {
         jdbcClient.sql("DELETE FROM followers").update();
         jdbcClient.sql("DELETE FROM follows").update();
+        jdbcClient.sql("DELETE FROM tombstones").update();
         jdbcClient.sql("DELETE FROM remote_notes").update();
         jdbcClient.sql("DELETE FROM remote_accounts").update();
         when(keyFetcher.fetch(REMOTE_KEY_ID))
