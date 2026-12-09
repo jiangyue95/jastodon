@@ -5,6 +5,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import tools.jackson.databind.JsonNode;
 
 import java.net.URI;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.Set;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -80,6 +82,17 @@ record ActivityObject(URI id,
             return false;
         }
         return !inReplyTo.isString() || !inReplyTo.stringValue().isBlank();
+    }
+
+    Instant publishedInstant() {
+        if  (published == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(published);
+        } catch (DateTimeException e) {
+            return null;
+        }
     }
 
     private static boolean addressesPublic(JsonNode audience) {

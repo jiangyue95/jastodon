@@ -3,10 +3,10 @@ package com.yue.jastodon.federation.inbox;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Value;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
+import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -161,6 +161,31 @@ class ActivityObjectTest {
     })
     void isNotAReplyWithoutAParent(String json) {
         assertThat(read(json).isReply()).isFalse();
+    }
+
+    @Test
+    void readsAPublishedTime() {
+        assertThat(read("{\"published\": \"2026-10-07T10:00:00Z\"}").publishedInstant())
+                .isEqualTo(Instant.parse("2026-10-07T10:00:00Z"));
+    }
+
+    @Test
+    void convertsAPublishedTimeWithAnOffsetToUtc() {
+        assertThat(read("{\"published\": \"2026-10-07T10:00:00+01:00\"}").publishedInstant())
+                .isEqualTo(Instant.parse("2026-10-07T09:00:00Z"));
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = {
+            "{}",
+            "{\"published\": null}",
+            "{\"published\": \"\"}",
+            "{\"published\": \"2026-10-07T10:00:00\"}",
+            "{\"published\": \"yesterday\"}",
+            "{\"published\": \"2026-13-07T10:00:00Z\"}",
+    })
+    void hasNoPublishedTimeWhenItCannotBeRead(String json) {
+        assertThat(read(json).publishedInstant()).isNull();
     }
 
     private static ActivityObject read(String json) {
