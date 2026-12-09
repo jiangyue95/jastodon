@@ -37,6 +37,10 @@ public class RemoteNotes {
                 receivedAt));
     }
 
+    public void delete(URI actorId, URI uri) {
+        remoteNoteRepository.delete(actorId, uri);
+    }
+
     private static URI httpsUrlOnTheHost(URI uri, URI url) {
         if (url == null || !"https".equalsIgnoreCase(url.getScheme()) || url.getHost() == null) {
             return null;

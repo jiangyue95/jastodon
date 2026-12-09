@@ -374,6 +374,34 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
         assertThat(published).isEqualTo(Instant.parse("2026-10-07T09:59:59Z"));
     }
 
+    @Test
+    void signedDeleteRemovesTheNoteOfItsAuthor() {
+        long aliceId = insertAlice();
+        insertNote(aliceId);
+        byte[] body = """
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "https://remote.test/users/alice/statuses/1#delete",
+                  "type": "Delete",
+                  "actor": "https://remote.test/users/alice",
+                  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                  "object": {
+                    "id": "https://remote.test/users/alice/statuses/1",
+                    "type": "Tombstone",
+                    "atomUri": "https://remote.test/users/alice/statuses/1"
+                  }
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+        postSigned(body).expectStatus().isAccepted();
+
+        Long remaining = jdbcClient.sql("SELECT COUNT(*) FROM remote_notes WHERE uri = :uri")
+                .param("uri", "https://remote.test/users/alice/statuses/1")
+                .query(Long.class)
+                .single();
+        assertThat(remaining).isZero();
+    }
+
     private long insertAlice() {
         return jdbcClient.sql("""
                               INSERT INTO remote_accounts (actor_id, acct, inbox, fetched_at)
@@ -410,6 +438,19 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
                 .param("state", "ACCEPTED")
                 .param("requestedAt", Instant.parse("2026-10-07T10:30:00Z").atOffset(ZoneOffset.UTC))
                 .param("acceptedAt", Instant.parse("2026-10-07T10:31:00Z").atOffset(ZoneOffset.UTC))
+                .update();
+    }
+
+    private void insertNote(long remoteAccountId) {
+        jdbcClient.sql("""
+                       INSERT INTO remote_notes (id, remote_account_id, uri, untrusted_html, published, received_at)
+                       VALUES (gen_random_uuid(), :remoteAccountId, :uri, :untrustedHtml, :published, :receivedAt)
+                       """)
+                .param("remoteAccountId", remoteAccountId)
+                .param("uri", "https://remote.test/users/alice/statuses/1")
+                .param("untrustedHtml", "<p>Hello</p>")
+                .param("published", Instant.parse("2026-10-07T09:59:59Z").atOffset(ZoneOffset.UTC))
+                .param("receivedAt", Instant.parse("2026-10-07T10:00:01Z").atOffset(ZoneOffset.UTC))
                 .update();
     }
 

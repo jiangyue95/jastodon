@@ -72,6 +72,8 @@ public class ActivityHandler {
             handleReject(activity);
         } else if ("Create".equals(activity.type())) {
             handleCreate(activity);
+        } else if ("Delete".equals(activity.type())) {
+            handleDelete(activity);
         }
     }
 
@@ -176,6 +178,13 @@ public class ActivityHandler {
         if (!remoteNotes.receive(accountId.get(), incoming)) {
             log.info("Create of a note that is already stored: note={}", note.id());
         }
+    }
+
+    private void handleDelete(IncomingActivity delete) {
+        if (delete.object() == null || delete.object().id() == null) {
+            throw new InvalidActivityException("Delete has no object id");
+        }
+        remoteNotes.delete(delete.actor(), delete.object().id());
     }
 
     private RemoteActor fetchActor(URI actorId) {
