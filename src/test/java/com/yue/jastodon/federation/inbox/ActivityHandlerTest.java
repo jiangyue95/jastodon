@@ -5,9 +5,12 @@ import com.yue.jastodon.federation.delivery.DeliveryRepository;
 import com.yue.jastodon.federation.follower.Follower;
 import com.yue.jastodon.federation.follower.FollowerRepository;
 import com.yue.jastodon.federation.following.FollowReplies;
+import com.yue.jastodon.federation.following.FollowedAccounts;
 import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
+import com.yue.jastodon.federation.timeline.IncomingNote;
+import com.yue.jastodon.federation.timeline.RemoteNotes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,16 +22,21 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -50,6 +58,24 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
             URI.create("https://jastodon.test/users/yue#follows/c8348a9b-7cfb-4781-9d7e-38bdd0cf441c");
     private static final URI ACCEPT_ID = URI.create("https://remote.test/users/alice#accepts/follows/1");
     private static final URI REJECT_ID = URI.create("https://remote.test/users/alice#rejects/follows/1");
+    private static final URI CREATE_ID = URI.create("https://remote.test/users/alice/statuses/1/activity");
+    private static final URI NOTE_ID = URI.create("https://remote.test/users/alice/statuses/1");
+    private static final URI NOTE_URL = URI.create("https://remote.test/@alice/1");
+    private static final long ALICE_ACCOUNT_ID = 42L;
+    private static final String PUBLIC_NOTE = """
+            {
+              "id": "https://remote.test/users/alice/statuses/1",
+              "type": "Note",
+              "attributedTo": "https://remote.test/users/alice",
+              "content": "<p>Hello</p>",
+              "summary": "Spoilers",
+              "published": "2026-10-07T09:59:59Z",
+              "url": "https://remote.test/@alice/1",
+              "to": ["https://www.w3.org/ns/activitystreams#Public"],
+              "cc": ["https://remote.test/users/alice/followers"],
+              "inReplyTo": null
+            }
+            """;
 
     @Autowired
     ActivityHandler activityHandler;
@@ -75,12 +101,20 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
     @MockitoBean
     FollowReplies followReplies;
 
+    @MockitoBean
+    FollowedAccounts followedAccounts;
+
+    @MockitoBean
+    RemoteNotes remoteNotes;
+
     @BeforeEach
     void setUp() {
         jdbcClient.sql("DELETE FROM followers").update();
         jdbcClient.sql("DELETE FROM deliveries").update();
         when(remoteActorFetcher.fetch(ALICE)).thenReturn(new RemoteActor(ALICE, ALICE_INBOX, null, null));
         when(clock.instant()).thenReturn(NOW);
+        when(followedAccounts.acceptedAccountId(ALICE)).thenReturn(Optional.of(ALICE_ACCOUNT_ID));
+        when(remoteNotes.receive(anyLong(), any())).thenReturn(true);
     }
 
     @Test
@@ -458,5 +492,182 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
         assertThat(output).contains("Reject matched no follow request: "
                 + "actor=https://remote.test/users/alice, "
                 + "follow=https://jastodon.test/users/yue#follows/c8348a9b-7cfb-4781-9d7e-38bdd0cf441c");
+    }
+
+    @Test
+    void createOfAPublicNoteFromAFollowedAccountIsStored(CapturedOutput output) {
+        activityHandler.handle(create(note()));
+
+        verify(remoteNotes).receive(ALICE_ACCOUNT_ID, new IncomingNote(
+                NOTE_ID,
+                NOTE_URL,
+                "Spoilers",
+                "<p>Hello</p>",
+                Instant.parse("2026-10-07T09:59:59Z")));
+        assertThat(output).doesNotContain("Create of a note that is already stored");
+    }
+
+    @Test
+    void passesNoTimeForAnUnreadablePublishedTime() {
+        ObjectNode note = note();
+        note.put("published", "yesterday");
+
+        activityHandler.handle(create(note));
+
+        verify(remoteNotes).receive(ALICE_ACCOUNT_ID, new IncomingNote(NOTE_ID, NOTE_URL, "Spoilers",
+                "<p>Hello</p>", null));
+    }
+
+    @Test
+    void rejectsCreateWithoutObject() {
+        assertThatThrownBy(() -> activityHandler.handle(new IncomingActivity(CREATE_ID, "Create", ALICE,
+                null)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Create has no object id");
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void rejectsCreateWhoseObjectHasNoId() {
+        ObjectNode note = note();
+        note.remove("id");
+
+        assertThatThrownBy(() -> activityHandler.handle(create(note)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Create has no object id");
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void ignoresCreateOfOtherTypes() {
+        ObjectNode note = note();
+        note.put("type", "Article");
+
+        activityHandler.handle(create(note));
+
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void ignoresCreateByLink() {
+        activityHandler.handle(new IncomingActivity(CREATE_ID, "Create", ALICE,
+                ActivityObject.reference(NOTE_ID)));
+
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void rejectsANoteOnAnotherHost() {
+        ObjectNode note = note();
+        note.put("id", "https://evil.example/users/alice/statuses/1");
+
+        assertThatThrownBy(() -> activityHandler.handle(create(note)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Note is not on the actor's host");
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void rejectsAReplyOnAnotherHostRatherThanIgnoringIt() {
+        ObjectNode note = note();
+        note.put("id", "https://evil.example/users/alice/statuses/1");
+        note.put("inReplyTo", "https://remote.test/users/bob/statuses/9");
+
+        assertThatThrownBy(() -> activityHandler.handle(create(note)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Note is not on the actor's host");
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void acceptsANoteOnTheActorsHostInAnyLetterCase() {
+        ObjectNode note = note();
+        note.put("id", "https://REMOTE.test/users/alice/statuses/1");
+
+        activityHandler.handle(create(note));
+
+        verify(remoteNotes).receive(eq(ALICE_ACCOUNT_ID), any());
+    }
+
+    @Test
+    void rejectsANoteAttributedToAnotherActor() {
+        ObjectNode note = note();
+        note.put("attributedTo", BOB.toString());
+
+        assertThatThrownBy(() -> activityHandler.handle(create(note)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Note is attributed to another actor");
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void ignoresANoteWithoutContent() {
+        ObjectNode note = note();
+        note.remove("content");
+
+        activityHandler.handle(create(note));
+
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void ignoresANoteWithBlankContent() {
+        ObjectNode note = note();
+        note.put("content", "  ");
+
+        activityHandler.handle(create(note));
+
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void ignoresAReply() {
+        ObjectNode note = note();
+        note.put("inReplyTo", "https://remote.test/users/bob/statuses/9");
+
+        activityHandler.handle(create(note));
+
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void ignoresANoteThatIsNotPublic() {
+        ObjectNode note = note();
+        note.remove("to");
+
+        activityHandler.handle(create(note));
+
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void ignoresAndLogsANoteFromAnAccountThatIsNotFollowed(CapturedOutput output) {
+        when(followedAccounts.acceptedAccountId(ALICE)).thenReturn(Optional.empty());
+
+        activityHandler.handle(create(note()));
+
+        verifyNoInteractions(remoteNotes);
+        assertThat(output).contains("Create from an account that is not followed: "
+                + "actor=https://remote.test/users/alice, note=https://remote.test/users/alice/statuses/1");
+    }
+
+    @Test
+    void logsANoteThatIsAlreadyStored(CapturedOutput output) {
+        when(remoteNotes.receive(anyLong(), any())).thenReturn(false);
+
+        activityHandler.handle(create(note()));
+
+        assertThat(output).contains("Create of a note that is already stored: "
+                + "note=https://remote.test/users/alice/statuses/1");
+    }
+
+    private ObjectNode note() {
+        return (ObjectNode) jsonMapper.readTree(PUBLIC_NOTE);
+    }
+
+    private IncomingActivity create(JsonNode note) {
+        return jsonMapper.readValue("""
+                {"id": "%s", "type": "Create", "actor": "%s", "object": %s}
+                """.formatted(CREATE_ID, ALICE, note), IncomingActivity.class);
     }
 }
