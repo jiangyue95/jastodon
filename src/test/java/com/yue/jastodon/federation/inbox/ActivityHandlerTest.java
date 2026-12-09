@@ -59,6 +59,7 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
     private static final URI ACCEPT_ID = URI.create("https://remote.test/users/alice#accepts/follows/1");
     private static final URI REJECT_ID = URI.create("https://remote.test/users/alice#rejects/follows/1");
     private static final URI CREATE_ID = URI.create("https://remote.test/users/alice/statuses/1/activity");
+    private static final URI DELETE_ID = URI.create("https://remote.test/users/alice/statuses/1#delete");
     private static final URI NOTE_ID = URI.create("https://remote.test/users/alice/statuses/1");
     private static final URI NOTE_URL = URI.create("https://remote.test/@alice/1");
     private static final long ALICE_ACCOUNT_ID = 42L;
@@ -659,6 +660,62 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
 
         assertThat(output).contains("Create of a note that is already stored: "
                 + "note=https://remote.test/users/alice/statuses/1");
+    }
+
+    @Test
+    void deleteOfAMastodonTombstoneDeletesTheNote() {
+        IncomingActivity delete = jsonMapper.readValue("""
+                {
+                  "id": "%s",
+                  "type": "Delete",
+                  "actor": "%s",
+                  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                  "object": {
+                    "id": "%s",
+                    "type": "Tombstone",
+                    "atomUri": "%s"
+                  }
+                }
+                """.formatted(DELETE_ID, ALICE, NOTE_ID, NOTE_ID), IncomingActivity.class);
+
+        activityHandler.handle(delete);
+
+        verify(remoteNotes).delete(ALICE, NOTE_ID);
+    }
+
+    @Test
+    void deleteByLinkDeletesTheNote() {
+        activityHandler.handle(new IncomingActivity(DELETE_ID, "Delete", ALICE,
+                ActivityObject.reference(NOTE_ID)));
+
+        verify(remoteNotes).delete(ALICE, NOTE_ID);
+    }
+
+    @Test
+    void deleteOfTheActorItselfIsPassedOnLikeAnyOther() {
+        activityHandler.handle(new IncomingActivity(DELETE_ID, "Delete", ALICE, ActivityObject.reference(ALICE)));
+
+        verify(remoteNotes).delete(ALICE, ALICE);
+    }
+
+    @Test
+    void rejectsDeleteWithoutObject() {
+        assertThatThrownBy(() -> activityHandler.handle(new IncomingActivity(DELETE_ID, "Delete", ALICE,
+                null)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Delete has no object id");
+        verifyNoInteractions(remoteNotes);
+    }
+
+    @Test
+    void rejectsDeleteWhoseObjectHasNoId() {
+        IncomingActivity delete = new IncomingActivity(DELETE_ID, "Delete", ALICE,
+                new ActivityObject(null, "Tombstone", null, null));
+
+        assertThatThrownBy(() -> activityHandler.handle(delete))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Delete has no object id");
+        verifyNoInteractions(remoteNotes);
     }
 
     private ObjectNode note() {
