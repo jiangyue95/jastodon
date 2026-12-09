@@ -21,6 +21,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class RemoteNoteRepositoryTest extends AbstractIntegrationTest {
 
     private static final URI ALICE = URI.create("https://mastodon.example/users/alice");
+    private static final URI BOB = URI.create("https://mastodon.example/users/bob");
+    private static final URI CAROL = URI.create("https://mastodon.example/users/carol");
     private static final URI NOTE_URI = URI.create("https://mastodon.example/users/alice/statuses/1");
     private static final URI NOTE_URL = URI.create("https://mastodon.example/@alice/1");
     private static final URI OTHER_NOTE_URI = URI.create("https://mastodon.example/users/alice/statuses/2");
@@ -156,8 +158,63 @@ class RemoteNoteRepositoryTest extends AbstractIntegrationTest {
                                 + "USING btree (remote_account_id)");
     }
 
+    @Test
+    void deletesANoteOfItsAuthor() {
+        remoteNoteRepository.save(aliceNote(ID, NOTE_URI));
+
+        assertThat(remoteNoteRepository.delete(ALICE, NOTE_URI)).isTrue();
+        assertThat(remoteNoteRepository.findByUri(NOTE_URI)).isEmpty();
+    }
+
+    @Test
+    void keepsANoteWhenAnotherAccountOnTheSameServerDeletesIt() {
+        remoteNoteRepository.save(aliceNote(ID, NOTE_URI));
+        insertAccount(BOB, "bob@mastodon.example");
+
+        assertThat(remoteNoteRepository.delete(BOB, NOTE_URI)).isFalse();
+        assertThat(remoteNoteRepository.findByUri(NOTE_URI)).isPresent();
+    }
+
+    @Test
+    void deletesNothingForAnUnknownActor() {
+        remoteNoteRepository.save(aliceNote(ID, NOTE_URI));
+
+        assertThat(remoteNoteRepository.delete(CAROL, NOTE_URI)).isFalse();
+        assertThat(remoteNoteRepository.findByUri(NOTE_URI)).isPresent();
+    }
+
+    @Test
+    void deletesOnlyTheGivenNote() {
+        remoteNoteRepository.save(aliceNote(ID, NOTE_URI));
+        RemoteNote other = aliceNote(OTHER_ID, OTHER_NOTE_URI);
+        remoteNoteRepository.save(other);
+
+        assertThat(remoteNoteRepository.delete(ALICE, NOTE_URI)).isTrue();
+        assertThat(remoteNoteRepository.findByUri(OTHER_NOTE_URI)).contains(other);
+    }
+
+    @Test
+    void deletesANoteOnlyOnce() {
+        remoteNoteRepository.save(aliceNote(ID, NOTE_URI));
+
+        assertThat(remoteNoteRepository.delete(ALICE, NOTE_URI)).isTrue();
+        assertThat(remoteNoteRepository.delete(ALICE, NOTE_URI)).isFalse();
+    }
+
     private RemoteNote aliceNote(UUID id, URI uri) {
         return new RemoteNote(id, aliceId, uri, null, null, "<p>Hello</p>", PUBLISHED,
                 RECEIVED);
+    }
+
+    private void insertAccount(URI actorId, String acct) {
+        jdbcClient.sql("""
+                       INSERT INTO remote_accounts (actor_id, acct, inbox, fetched_at)
+                       VALUES (:actorId, :acct, :inbox, :fetchedAt)
+                       """)
+                .param("actorId", actorId.toString())
+                .param("acct", acct)
+                .param("inbox", actorId + "/inbox")
+                .param("fetchedAt", FETCHED.atOffset(ZoneOffset.UTC))
+                .update();
     }
 }

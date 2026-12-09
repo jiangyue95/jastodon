@@ -50,6 +50,10 @@ class RemoteNoteRepository {
                 .optional();
     }
 
+    boolean delete(URI actorId, URI uri) {
+        return false;
+    }
+
     private static RemoteNote mapRow(ResultSet rs, int rowNum) throws SQLException {
         String url = rs.getString("url");
         return new RemoteNote(
