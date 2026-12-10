@@ -17,8 +17,15 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 class RemoteNotesTest extends AbstractIntegrationTest {
@@ -186,6 +193,36 @@ class RemoteNotesTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void waitsForADeleteInProgressAndThenStoresNothing() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> delete = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+                remoteNoteRepository.lockAuthor(ALICE);
+                tombstoneRepository.save(aliceId, NOTE_URI, FETCHED);
+                locked.countDown();
+                awaitLatch(release);
+            }));
+            awaitLatch(locked);
+
+            Future<ReceiveResult> receive = executor.submit(() -> remoteNotes.receive(aliceId, incoming(NOTE_URL,
+                    null, PUBLISHED)));
+
+            assertThatThrownBy(() -> receive.get(500, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(TimeoutException.class);
+
+            release.countDown();
+            delete.get(10, TimeUnit.SECONDS);
+            assertThat(receive.get(10, TimeUnit.SECONDS)).isEqualTo(ReceiveResult.DELETED);
+            assertThat(remoteNoteRepository.findByUri(NOTE_URI)).isEmpty();
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void deleteRemovesTheNoteAndRecordsATombstone() {
         remoteNotes.receive(aliceId, incoming(NOTE_URL, null, PUBLISHED));
 
@@ -242,5 +279,16 @@ class RemoteNotesTest extends AbstractIntegrationTest {
 
     private long tombstoneCount() {
         return jdbcClient.sql("SELECT COUNT(*) FROM tombstones").query(Long.class).single();
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out waiting for another thread");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 }
