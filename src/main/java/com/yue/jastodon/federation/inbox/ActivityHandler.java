@@ -10,6 +10,7 @@ import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
 import com.yue.jastodon.federation.timeline.IncomingNote;
+import com.yue.jastodon.federation.timeline.ReceiveResult;
 import com.yue.jastodon.federation.timeline.RemoteNotes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -175,8 +176,11 @@ public class ActivityHandler {
                 note.summary(),
                 note.content(),
                 note.publishedInstant());
-        if (!remoteNotes.receive(accountId.get(), incoming)) {
-            log.info("Create of a note that is already stored: note={}", note.id());
+        switch(remoteNotes.receive(accountId.get(), incoming)) {
+            case STORED -> {
+            }
+            case ALREADY_STORED -> log.info("Create of a note that is already stored: note={}", note.id());
+            case DELETED -> log.info("Create of a deleted note: actor={}, note={}", create.actor(), note.id());
         }
     }
 
