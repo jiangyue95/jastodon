@@ -403,6 +403,63 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
         assertThat(remaining).isZero();
     }
 
+    @Test
+    void signedCreateAfterItsDeleteStoresNothing(CapturedOutput output) {
+        long aliceId = insertAlice();
+        insertAcceptedFollow(aliceId);
+        byte[] delete = """
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "https://remote.test/users/alice/statuses/1#delete",
+                  "type": "Delete",
+                  "actor": "https://remote.test/users/alice",
+                  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                  "object": {
+                    "id": "https://remote.test/users/alice/statuses/1",
+                    "type": "Tombstone",
+                    "atomUri": "https://remote.test/users/alice/statuses/1"
+                  }
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+        byte[] create = """
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "https://remote.test/users/alice/statuses/1/activity",
+                  "type": "Create",
+                  "actor": "https://remote.test/users/alice",
+                  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                  "object": {
+                    "id": "https://remote.test/users/alice/statuses/1",
+                    "type": "Note",
+                    "attributedTo": "https://remote.test/users/alice",
+                    "content": "<p>Hello</p>",
+                    "published": "2026-10-07T09:59:59Z",
+                    "to": ["https://www.w3.org/ns/activitystreams#Public"]
+                  }
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+        postSigned(delete).expectStatus().isAccepted();
+        postSigned(create).expectStatus().isAccepted();
+
+        Long notes = jdbcClient.sql("SELECT COUNT(*) FROM remote_notes WHERE uri = :uri")
+                .param("uri", "https://remote.test/users/alice/statuses/1")
+                .query(Long.class)
+                .single();
+        assertThat(notes).isZero();
+        Long tombstones = jdbcClient.sql("""
+                                         SELECT COUNT(*) FROM tombstones
+                                         WHERE uri = :uri AND remote_account_id = :remoteAccountId
+                                         """)
+                .param("uri", "https://remote.test/users/alice/statuses/1")
+                .param("remoteAccountId", aliceId)
+                .query(Long.class)
+                .single();
+        assertThat(tombstones).isEqualTo(1L);
+        assertThat(output).contains("Create of a deleted note: actor=https://remote.test/users/alice, "
+                + "note=https://remote.test/users/alice/statuses/1");
+    }
+
     private long insertAlice() {
         return jdbcClient.sql("""
                               INSERT INTO remote_accounts (actor_id, acct, inbox, fetched_at)
