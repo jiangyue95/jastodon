@@ -25,6 +25,7 @@ class RemoteNotesTest extends AbstractIntegrationTest {
 
     private static final URI ALICE = URI.create("https://mastodon.example/users/alice");
     private static final URI BOB = URI.create("https://mastodon.example/users/bob");
+    private static final URI BOB_INBOX = URI.create("https://mastodon.example.com/users/bob/inbox");
     private static final URI NOTE_URI = URI.create("https://mastodon.example/users/alice/statuses/1");
     private static final URI NOTE_URL = URI.create("https://mastodon.example/@alice/1");
     private static final String HTML = "<p>Hello <b>world</b></p>";
@@ -154,6 +155,34 @@ class RemoteNotesTest extends AbstractIntegrationTest {
         assertThat(remoteNotes.receive(aliceId, redelivered)).isEqualTo(ReceiveResult.ALREADY_STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(NOTE_URL, "Spoilers", PUBLISHED));
+    }
+
+    @Test
+    void storesNothingForANoteItsAuthorAlreadyDeleted() {
+        remoteNotes.delete(ALICE, NOTE_URI);
+
+        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, PUBLISHED)))
+                .isEqualTo(ReceiveResult.DELETED);
+
+        assertThat(remoteNoteRepository.findByUri(NOTE_URI)).isEmpty();
+    }
+
+    @Test
+    void ignoresATombstoneLeftByAnotherAuthor() {
+        long bobId = jdbcClient.sql("""
+                                    INSERT INTO remote_accounts (actor_id, acct, inbox, fetched_at)
+                                    VALUES (:actorId, 'bob@mastodon.example', :inbox, :fetchedAt)
+                                    RETURNING id
+                                    """)
+                .param("actorId", BOB.toString())
+                .param("inbox", BOB_INBOX.toString())
+                .param("fetchedAt", FETCHED.atOffset(ZoneOffset.UTC))
+                .query(Long.class)
+                .single();
+        tombstoneRepository.save(bobId, NOTE_URI, FETCHED);
+
+        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, PUBLISHED)))
+                .isEqualTo(ReceiveResult.STORED);
     }
 
     @Test
