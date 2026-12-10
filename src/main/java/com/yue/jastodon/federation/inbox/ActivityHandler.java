@@ -176,8 +176,11 @@ public class ActivityHandler {
                 note.summary(),
                 note.content(),
                 note.publishedInstant());
-        if (remoteNotes.receive(accountId.get(), incoming) == ReceiveResult.ALREADY_STORED) {
-            log.info("Create of a note that is already stored: note={}", note.id());
+        switch(remoteNotes.receive(accountId.get(), incoming)) {
+            case STORED -> {
+            }
+            case ALREADY_STORED -> log.info("Create of a note that is already stored: note={}", note.id());
+            case DELETED -> log.info("Create of a deleted note: actor={}, note={}", create.actor(), note.id());
         }
     }
 
