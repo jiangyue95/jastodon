@@ -664,6 +664,16 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void logsANoteItsAuthorAlreadyDeleted(CapturedOutput output) {
+        when(remoteNotes.receive(anyLong(), any())).thenReturn(ReceiveResult.DELETED);
+
+        activityHandler.handle(create(note()));
+
+        assertThat(output).contains("Create of a deleted note: actor=https://remote.test/users/alice, "
+                + "note=https://remote.test/users/alice/statuses/1");
+    }
+
+    @Test
     void deleteOfAMastodonTombstoneDeletesTheNote() {
         IncomingActivity delete = jsonMapper.readValue("""
                 {
