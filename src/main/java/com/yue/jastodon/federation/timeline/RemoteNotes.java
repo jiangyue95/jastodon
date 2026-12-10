@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 
 @Component
 public class RemoteNotes {
@@ -47,7 +48,20 @@ public class RemoteNotes {
     }
 
     public void delete(URI actorId, URI uri) {
-        remoteNoteRepository.delete(actorId, uri);
+        transactionTemplate.executeWithoutResult(status -> {
+            Optional<Long> authorId = remoteNoteRepository.lockAuthor(actorId);
+            if (authorId.isEmpty()) {
+                return;
+            }
+            if (!uri.equals(actorId) && sameHost(actorId, uri)) {
+                tombstoneRepository.save(authorId.get(), uri, clock.instant().truncatedTo(ChronoUnit.MICROS));
+            }
+            remoteNoteRepository.delete(actorId, uri);
+        });
+    }
+
+    private static boolean sameHost(URI actorId, URI uri) {
+        return actorId.getHost() != null && actorId.getHost().equalsIgnoreCase(uri.getHost());
     }
 
     private static URI httpsUrlOnTheHost(URI uri, URI url) {
