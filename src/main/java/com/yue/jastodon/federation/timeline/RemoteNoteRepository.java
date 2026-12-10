@@ -61,6 +61,17 @@ class RemoteNoteRepository {
                 .optional();
     }
 
+    void lockAuthor(long remoteAccountId) {
+        jdbcClient.sql("""
+                       SELECT id FROM remote_accounts
+                       WHERE id = :remoteAccountId
+                       FOR UPDATE
+                       """)
+                .param("remoteAccountId", remoteAccountId)
+                .query(Long.class)
+                .optional();
+    }
+
     boolean delete(URI actorId, URI uri) {
         return jdbcClient.sql("""
                               DELETE FROM remote_notes

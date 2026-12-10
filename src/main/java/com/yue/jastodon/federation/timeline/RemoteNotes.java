@@ -35,17 +35,23 @@ public class RemoteNotes {
     }
 
     public ReceiveResult receive(long remoteAccountId, IncomingNote note) {
-        Instant receivedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        boolean saved = remoteNoteRepository.save(new RemoteNote(
-                idGenerator.generateId(),
-                remoteAccountId,
-                note.uri(),
-                httpsUrlOnTheHost(note.uri(), note.url()),
-                summaryOrNull(note.summary()),
-                note.untrustedHtml(),
-                checkedPublished(note.published(), receivedAt),
-                receivedAt));
-        return saved ? ReceiveResult.STORED : ReceiveResult.ALREADY_STORED;
+        return transactionTemplate.execute(status -> {
+            remoteNoteRepository.lockAuthor(remoteAccountId);
+            if (tombstoneRepository.exists(remoteAccountId, note.uri())) {
+                return ReceiveResult.DELETED;
+            }
+            Instant receivedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            boolean saved = remoteNoteRepository.save(new RemoteNote(
+                    idGenerator.generateId(),
+                    remoteAccountId,
+                    note.uri(),
+                    httpsUrlOnTheHost(note.uri(), note.url()),
+                    summaryOrNull(note.summary()),
+                    note.untrustedHtml(),
+                    checkedPublished(note.published(), receivedAt),
+                    receivedAt));
+            return saved ? ReceiveResult.STORED : ReceiveResult.ALREADY_STORED;
+        });
     }
 
     public void delete(URI actorId, URI uri) {
