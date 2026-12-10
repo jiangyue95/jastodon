@@ -1,6 +1,7 @@
 package com.yue.jastodon.federation.timeline;
 
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.IdGenerator;
 
 import java.net.URI;
@@ -15,13 +16,21 @@ public class RemoteNotes {
     private static final Duration MAX_FUTURE = Duration.ofHours(1);
 
     private final RemoteNoteRepository remoteNoteRepository;
+    private final TombstoneRepository tombstoneRepository;
     private final IdGenerator idGenerator;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
 
-    RemoteNotes(RemoteNoteRepository remoteNoteRepository, IdGenerator idGenerator, Clock clock) {
+    RemoteNotes(RemoteNoteRepository remoteNoteRepository,
+                TombstoneRepository tombstoneRepository,
+                IdGenerator idGenerator,
+                Clock clock,
+                TransactionTemplate transactionTemplate) {
         this.remoteNoteRepository = remoteNoteRepository;
+        this.tombstoneRepository = tombstoneRepository;
         this.idGenerator = idGenerator;
         this.clock = clock;
+        this.transactionTemplate = transactionTemplate;
     }
 
     public boolean receive(long remoteAccountId, IncomingNote note) {

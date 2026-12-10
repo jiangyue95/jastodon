@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.time.Clock;
@@ -23,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RemoteNotesTest extends AbstractIntegrationTest {
 
     private static final URI ALICE = URI.create("https://mastodon.example/users/alice");
+    private static final URI BOB = URI.create("https://mastodon.example/users/bob");
     private static final URI NOTE_URI = URI.create("https://mastodon.example/users/alice/statuses/1");
     private static final URI NOTE_URL = URI.create("https://mastodon.example/@alice/1");
     private static final String HTML = "<p>Hello <b>world</b></p>";
@@ -36,6 +38,12 @@ class RemoteNotesTest extends AbstractIntegrationTest {
 
     @Autowired
     RemoteNoteRepository remoteNoteRepository;
+
+    @Autowired
+    TombstoneRepository tombstoneRepository;
+
+    @Autowired
+    TransactionTemplate transactionTemplate;
 
     @Autowired
     JdbcClient  jdbcClient;
@@ -60,7 +68,8 @@ class RemoteNotesTest extends AbstractIntegrationTest {
                 .param("fetchedAt", FETCHED.atOffset(ZoneOffset.UTC))
                 .query(Long.class)
                 .single();
-        remoteNotes = new RemoteNotes(remoteNoteRepository, List.of(ID, OTHER_ID).iterator()::next, CLOCK);
+        remoteNotes = new RemoteNotes(remoteNoteRepository, tombstoneRepository, List.of(ID, OTHER_ID).iterator()::next,
+                CLOCK, transactionTemplate);
     }
 
     @Test
@@ -147,11 +156,62 @@ class RemoteNotesTest extends AbstractIntegrationTest {
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(NOTE_URL, "Spoilers", PUBLISHED));
     }
 
+    @Test
+    void deleteRemovesTheNoteAndRecordsATombstone() {
+        remoteNotes.receive(aliceId, incoming(NOTE_URL, null, PUBLISHED));
+
+        remoteNotes.delete(ALICE, NOTE_URI);
+
+        assertThat(remoteNoteRepository.findByUri(NOTE_URI)).isEmpty();
+        assertThat(tombstoneRepository.exists(aliceId, NOTE_URI)).isTrue();
+    }
+
+    @Test
+    void deleteOfANoteNotYetStoredRecordsATombstone() {
+        remoteNotes.delete(ALICE, NOTE_URI);
+
+        assertThat(tombstoneRepository.exists(aliceId, NOTE_URI)).isTrue();
+    }
+
+    @Test
+    void deleteRecordsATombstoneForAHostInAnyLetterCase() {
+        URI uri = URI.create("https://Mastodon.Example/users/alice/statuses/1");
+
+        remoteNotes.delete(ALICE, uri);
+
+        assertThat(tombstoneRepository.exists(aliceId, uri)).isTrue();
+    }
+
+    @Test
+    void deleteOfANoteOnAnotherHostRecordsNoTombstone() {
+        remoteNotes.delete(ALICE, URI.create("https://evil.example/users/alice/statuses/1"));
+
+        assertThat(tombstoneCount()).isZero();
+    }
+
+    @Test
+    void deleteOfTheActorItselfRecordsNoTombstone() {
+        remoteNotes.delete(ALICE, ALICE);
+
+        assertThat(tombstoneCount()).isZero();
+    }
+
+    @Test
+    void deleteFromAnUnknownActorRecordsNothing() {
+        remoteNotes.delete(BOB, URI.create("https://mastodon.example/users/bob/statuses/1"));
+
+        assertThat(tombstoneCount()).isZero();
+    }
+
     private static IncomingNote incoming(URI url, String summary, Instant published) {
         return new IncomingNote(NOTE_URI, url, summary, HTML, published);
     }
 
     private RemoteNote stored(URI url, String summary, Instant published) {
         return new RemoteNote(ID, aliceId, NOTE_URI, url, summary, HTML, published, RECEIVED);
+    }
+
+    private long tombstoneCount() {
+        return jdbcClient.sql("SELECT COUNT(*) FROM tombstones").query(Long.class).single();
     }
 }
