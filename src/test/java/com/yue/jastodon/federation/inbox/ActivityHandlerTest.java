@@ -10,6 +10,7 @@ import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
 import com.yue.jastodon.federation.timeline.IncomingNote;
+import com.yue.jastodon.federation.timeline.ReceiveResult;
 import com.yue.jastodon.federation.timeline.RemoteNotes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -115,7 +116,7 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
         when(remoteActorFetcher.fetch(ALICE)).thenReturn(new RemoteActor(ALICE, ALICE_INBOX, null, null));
         when(clock.instant()).thenReturn(NOW);
         when(followedAccounts.acceptedAccountId(ALICE)).thenReturn(Optional.of(ALICE_ACCOUNT_ID));
-        when(remoteNotes.receive(anyLong(), any())).thenReturn(true);
+        when(remoteNotes.receive(anyLong(), any())).thenReturn(ReceiveResult.STORED);
     }
 
     @Test
@@ -654,7 +655,7 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
 
     @Test
     void logsANoteThatIsAlreadyStored(CapturedOutput output) {
-        when(remoteNotes.receive(anyLong(), any())).thenReturn(false);
+        when(remoteNotes.receive(anyLong(), any())).thenReturn(ReceiveResult.ALREADY_STORED);
 
         activityHandler.handle(create(note()));
 

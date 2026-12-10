@@ -34,9 +34,9 @@ public class RemoteNotes {
         this.transactionTemplate = transactionTemplate;
     }
 
-    public boolean receive(long remoteAccountId, IncomingNote note) {
+    public ReceiveResult receive(long remoteAccountId, IncomingNote note) {
         Instant receivedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        return remoteNoteRepository.save(new RemoteNote(
+        boolean saved = remoteNoteRepository.save(new RemoteNote(
                 idGenerator.generateId(),
                 remoteAccountId,
                 note.uri(),
@@ -45,6 +45,7 @@ public class RemoteNotes {
                 note.untrustedHtml(),
                 checkedPublished(note.published(), receivedAt),
                 receivedAt));
+        return saved ? ReceiveResult.STORED : ReceiveResult.ALREADY_STORED;
     }
 
     public void delete(URI actorId, URI uri) {

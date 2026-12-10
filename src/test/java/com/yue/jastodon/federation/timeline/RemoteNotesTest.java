@@ -74,7 +74,7 @@ class RemoteNotesTest extends AbstractIntegrationTest {
 
     @Test
     void storesTheNote() {
-        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, "Spoilers", PUBLISHED))).isTrue();
+        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, "Spoilers", PUBLISHED))).isEqualTo(ReceiveResult.STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(NOTE_URL, "Spoilers", PUBLISHED));
     }
@@ -83,7 +83,7 @@ class RemoteNotesTest extends AbstractIntegrationTest {
     void keepsAPublishedTimeExactlyOneHourAhead() {
         Instant oneHourAhead = Instant.parse("2026-10-07T11:00:05.123456Z");
 
-        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, oneHourAhead))).isTrue();
+        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, oneHourAhead))).isEqualTo(ReceiveResult.STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(NOTE_URL, null, oneHourAhead));
     }
@@ -92,14 +92,14 @@ class RemoteNotesTest extends AbstractIntegrationTest {
     void replacesAPublishedTimeMoreThanOneHourAhead() {
         Instant tooFarAhead = Instant.parse("2026-10-07T11:00:05.123457Z");
 
-        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, tooFarAhead))).isTrue();
+        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, tooFarAhead))).isEqualTo(ReceiveResult.STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(NOTE_URL, null, RECEIVED));
     }
 
     @Test
     void usesTheReceiveTimeWithoutAPublishedTime() {
-        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, null))).isTrue();
+        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, null))).isEqualTo(ReceiveResult.STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(NOTE_URL, null, RECEIVED));
     }
@@ -108,7 +108,7 @@ class RemoteNotesTest extends AbstractIntegrationTest {
     void truncatesThePublishedTimeToMicroseconds() {
         Instant withNanoseconds = Instant.parse("2026-10-07T11:00:05.123456789Z");
 
-        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, withNanoseconds))).isTrue();
+        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, null, withNanoseconds))).isEqualTo(ReceiveResult.STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI))
                 .contains(stored(NOTE_URL, null, Instant.parse("2026-10-07T11:00:05.123456Z")));
@@ -118,7 +118,7 @@ class RemoteNotesTest extends AbstractIntegrationTest {
     void keepsAnHttpsUrlOnTheSameHostInAnyLetterCase() {
         URI url = URI.create("HTTPS://Mastodon.Example/@alice/1");
 
-        assertThat(remoteNotes.receive(aliceId, incoming(url, null, PUBLISHED))).isTrue();
+        assertThat(remoteNotes.receive(aliceId, incoming(url, null, PUBLISHED))).isEqualTo(ReceiveResult.STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(url, null, PUBLISHED));
     }
@@ -131,7 +131,7 @@ class RemoteNotesTest extends AbstractIntegrationTest {
             "/@alice/1",
     })
     void dropsAUrlThatIsNotHttpsOnTheSameHost(String url) {
-        assertThat(remoteNotes.receive(aliceId, incoming(URI.create(url), null, PUBLISHED))).isTrue();
+        assertThat(remoteNotes.receive(aliceId, incoming(URI.create(url), null, PUBLISHED))).isEqualTo(ReceiveResult.STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(null, null, PUBLISHED));
     }
@@ -140,18 +140,18 @@ class RemoteNotesTest extends AbstractIntegrationTest {
     @NullAndEmptySource
     @ValueSource(strings = {" "})
     void storesABlankSummaryAsNoSummary(String summary) {
-        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, summary, PUBLISHED))).isTrue();
+        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, summary, PUBLISHED))).isEqualTo(ReceiveResult.STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(NOTE_URL, null, PUBLISHED));
     }
 
     @Test
     void keepsTheFirstCopyOfARedeliveredNote() {
-        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, "Spoilers", PUBLISHED))).isTrue();
+        assertThat(remoteNotes.receive(aliceId, incoming(NOTE_URL, "Spoilers", PUBLISHED))).isEqualTo(ReceiveResult.STORED);
 
         IncomingNote redelivered = new IncomingNote(NOTE_URI, null, null, "<p>Changed</p>",
                 null);
-        assertThat(remoteNotes.receive(aliceId, redelivered)).isFalse();
+        assertThat(remoteNotes.receive(aliceId, redelivered)).isEqualTo(ReceiveResult.ALREADY_STORED);
 
         assertThat(remoteNoteRepository.findByUri(NOTE_URI)).contains(stored(NOTE_URL, "Spoilers", PUBLISHED));
     }
