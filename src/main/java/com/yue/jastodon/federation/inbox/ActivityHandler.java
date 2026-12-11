@@ -6,11 +6,11 @@ import com.yue.jastodon.federation.follower.Follower;
 import com.yue.jastodon.federation.follower.FollowerRepository;
 import com.yue.jastodon.federation.following.FollowReplies;
 import com.yue.jastodon.federation.following.FollowedAccounts;
+import com.yue.jastodon.federation.following.RemoteAccounts;
 import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
 import com.yue.jastodon.federation.timeline.IncomingNote;
-import com.yue.jastodon.federation.timeline.ReceiveResult;
 import com.yue.jastodon.federation.timeline.RemoteNotes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,11 +22,13 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 
 @Component
 public class ActivityHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ActivityHandler.class);
+    private static final Set<String> ACTOR_TYPES = Set.of("Application", "Group", "Organization", "Person", "Service");
 
     private final FederationProperties federationProperties;
     private final RemoteActorFetcher remoteActorFetcher;
@@ -38,6 +40,7 @@ public class ActivityHandler {
     private final FollowReplies followReplies;
     private final FollowedAccounts followedAccounts;
     private final RemoteNotes remoteNotes;
+    private final RemoteAccounts remoteAccounts;
 
     public ActivityHandler(
             FederationProperties federationProperties,
@@ -49,7 +52,8 @@ public class ActivityHandler {
             TransactionTemplate transactionTemplate,
             FollowReplies followReplies,
             FollowedAccounts followedAccounts,
-            RemoteNotes remoteNotes) {
+            RemoteNotes remoteNotes,
+            RemoteAccounts remoteAccounts) {
         this.federationProperties = federationProperties;
         this.remoteActorFetcher = remoteActorFetcher;
         this.followerRepository = followerRepository;
@@ -60,6 +64,7 @@ public class ActivityHandler {
         this.followReplies = followReplies;
         this.followedAccounts = followedAccounts;
         this.remoteNotes = remoteNotes;
+        this.remoteAccounts = remoteAccounts;
     }
 
     public void handle(IncomingActivity activity) {
@@ -75,6 +80,8 @@ public class ActivityHandler {
             handleCreate(activity);
         } else if ("Delete".equals(activity.type())) {
             handleDelete(activity);
+        } else if ("Update".equals(activity.type())) {
+            handleUpdate(activity);
         }
     }
 
@@ -189,6 +196,28 @@ public class ActivityHandler {
             throw new InvalidActivityException("Delete has no object id");
         }
         remoteNotes.delete(delete.actor(), delete.object().id());
+    }
+
+    private void handleUpdate(IncomingActivity update) {
+        ActivityObject object = update.object();
+        if (object == null || object.id() == null) {
+            throw new InvalidActivityException("Update has no object id");
+        }
+        if (object.type() == null || !ACTOR_TYPES.contains(object.type())) {
+            return;
+        }
+        if (!update.actor().equals(object.id())) {
+            throw new InvalidActivityException("Updated actor does not match the Update actor");
+        }
+        boolean refreshed;
+        try {
+            refreshed = remoteAccounts.refresh(update.actor());
+        } catch (RemoteFetchException e) {
+            throw new RetryLaterException("Cannot fetch actor " + update.actor(), e);
+        }
+        if (!refreshed) {
+            log.info("Update from an unknown account: actor={}", update.actor());
+        }
     }
 
     private RemoteActor fetchActor(URI actorId) {
