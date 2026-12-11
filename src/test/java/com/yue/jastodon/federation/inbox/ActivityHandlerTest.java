@@ -6,6 +6,7 @@ import com.yue.jastodon.federation.follower.Follower;
 import com.yue.jastodon.federation.follower.FollowerRepository;
 import com.yue.jastodon.federation.following.FollowReplies;
 import com.yue.jastodon.federation.following.FollowedAccounts;
+import com.yue.jastodon.federation.following.RemoteAccounts;
 import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
@@ -15,6 +16,8 @@ import com.yue.jastodon.federation.timeline.RemoteNotes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -61,6 +64,7 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
     private static final URI REJECT_ID = URI.create("https://remote.test/users/alice#rejects/follows/1");
     private static final URI CREATE_ID = URI.create("https://remote.test/users/alice/statuses/1/activity");
     private static final URI DELETE_ID = URI.create("https://remote.test/users/alice/statuses/1#delete");
+    private static final URI UPDATE_ID = URI.create("https://remote.test/users/alice#updates/1");
     private static final URI NOTE_ID = URI.create("https://remote.test/users/alice/statuses/1");
     private static final URI NOTE_URL = URI.create("https://remote.test/@alice/1");
     private static final long ALICE_ACCOUNT_ID = 42L;
@@ -109,6 +113,9 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
     @MockitoBean
     RemoteNotes remoteNotes;
 
+    @MockitoBean
+    RemoteAccounts remoteAccounts;
+
     @BeforeEach
     void setUp() {
         jdbcClient.sql("DELETE FROM followers").update();
@@ -117,6 +124,7 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
         when(clock.instant()).thenReturn(NOW);
         when(followedAccounts.acceptedAccountId(ALICE)).thenReturn(Optional.of(ALICE_ACCOUNT_ID));
         when(remoteNotes.receive(anyLong(), any())).thenReturn(ReceiveResult.STORED);
+        when(remoteAccounts.refresh(ALICE)).thenReturn(true);
     }
 
     @Test
@@ -727,6 +735,106 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
                 .isInstanceOf(InvalidActivityException.class)
                 .hasMessage("Delete has no object id");
         verifyNoInteractions(remoteNotes);
+    }
+
+    @Test
+    void updateOfAMastodonPersonRefreshesTheAccount(CapturedOutput output) {
+        IncomingActivity update = jsonMapper.readValue("""
+                {
+                  "id": "%s",
+                  "type": "Update",
+                  "actor": "%s",
+                  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                  "object": {
+                    "id": "%s",
+                    "type": "Person",
+                    "inbox": "%s",
+                    "name": "Alice"
+                  }
+                }
+                """.formatted(UPDATE_ID, ALICE, ALICE, ALICE_INBOX), IncomingActivity.class);
+
+        activityHandler.handle(update);
+
+        verify(remoteAccounts).refresh(ALICE);
+        assertThat(output).doesNotContain("Update from an unknown account");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Application", "Group", "Organization", "Person", "Service"})
+    void updateOfAnyActorTypeRefreshesTheAccount(String type) {
+        activityHandler.handle(new IncomingActivity(UPDATE_ID, "Update", ALICE,
+                new ActivityObject(ALICE, type, null, null)));
+
+        verify(remoteAccounts).refresh(ALICE);
+    }
+
+    @Test
+    void ignoresAnUpdateOfANote() {
+        activityHandler.handle(new IncomingActivity(UPDATE_ID, "Update", ALICE,
+                new ActivityObject(NOTE_ID, "Note", null, null)));
+
+        verifyNoInteractions(remoteAccounts);
+    }
+
+    @Test
+    void ignoresAnUpdateByLink() {
+        activityHandler.handle(new IncomingActivity(UPDATE_ID, "Update", ALICE, ActivityObject.reference(ALICE)));
+
+        verifyNoInteractions(remoteAccounts);
+    }
+
+    @Test
+    void rejectsUpdateWithoutObject() {
+        assertThatThrownBy(() -> activityHandler.handle(
+                new IncomingActivity(UPDATE_ID, "Update", ALICE, null)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Update has no object id");
+        verifyNoInteractions(remoteAccounts);
+    }
+
+    @Test
+    void rejectsUpdateWhoseObjectHasNoId() {
+        IncomingActivity update = new IncomingActivity(UPDATE_ID, "Update", ALICE,
+                new ActivityObject(null, "Person", null, null));
+
+        assertThatThrownBy(() -> activityHandler.handle(update))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Update has no object id");
+        verifyNoInteractions(remoteAccounts);
+    }
+
+    @Test
+    void rejectsAnUpdateOfAnotherActor() {
+        IncomingActivity update = new IncomingActivity(UPDATE_ID, "Update", ALICE,
+                new ActivityObject(BOB, "Person", null, null));
+
+        assertThatThrownBy(() -> activityHandler.handle(update))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Updated actor does not match the Update actor");
+        verifyNoInteractions(remoteAccounts);
+    }
+
+    @Test
+    void logsAnUpdateFromAnUnknownAccount(CapturedOutput output) {
+        when(remoteAccounts.refresh(ALICE)).thenReturn(false);
+
+        activityHandler.handle(new IncomingActivity(UPDATE_ID, "Update", ALICE,
+                new ActivityObject(ALICE, "Person", null, null)));
+
+        assertThat(output).contains("Update from an unknown account: actor=https://remote.test/users/alice");
+    }
+
+    @Test
+    void asksForARetryWhenTheActorCannotBeFetched() {
+        RemoteFetchException failure = new  RemoteFetchException("unreachable");
+        when(remoteAccounts.refresh(ALICE)).thenThrow(failure);
+
+        assertThatThrownBy(() -> activityHandler.handle(new IncomingActivity(UPDATE_ID, "Update", ALICE,
+                new ActivityObject(ALICE, "Person", null, null))))
+                .isInstanceOf(RetryLaterException.class)
+                .hasMessage("Cannot fetch actor https://remote.test/users/alice")
+                .cause().isSameAs(failure);
     }
 
     private ObjectNode note() {
