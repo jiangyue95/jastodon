@@ -64,6 +64,23 @@ class RemoteAccountRepository {
                 .optional();
     }
 
+    boolean updateProfile(URI actorId, URI inbox, String name, URI avatarUrl, Instant fetchedAt) {
+        return jdbcClient.sql("""
+                              UPDATE remote_accounts
+                              SET inbox = :inbox,
+                                  name = :name,
+                                  avatar_url = :avatarUrl,
+                                  fetched_at = :fetchedAt
+                              WHERE actor_id = :actorId
+                              """)
+                .param("inbox", inbox.toString())
+                .param("name", name)
+                .param("avatarUrl", avatarUrl == null ? null : avatarUrl.toString())
+                .param("fetchedAt", fetchedAt.atOffset(ZoneOffset.UTC))
+                .param("actorId", actorId.toString())
+                .update() > 0;
+    }
+
     static RemoteAccount mapRow(ResultSet rs, int rowNum) throws SQLException {
         String avatarUrl = rs.getString("avatar_url");
         return new RemoteAccount(

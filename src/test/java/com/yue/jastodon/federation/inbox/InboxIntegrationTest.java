@@ -460,6 +460,55 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
                 + "note=https://remote.test/users/alice/statuses/1");
     }
 
+    @Test
+    void signedUpdateRefreshesTheAccountFromItsFetchedActor() {
+        long aliceId = insertAlice();
+        when(remoteActorFetcher.fetch(REMOTE_ACTOR)).thenReturn(new RemoteActor(
+                REMOTE_ACTOR,
+                URI.create("https://remote.test/inbox"),
+                "Alice B.",
+                URI.create("https://files.remote.test/avatars/alice-2.png")));
+
+        byte[] body = """
+                {
+                  "@context": ["https://www.w3.org/ns/activitystreams", "https://w3id.org/security/v1"],
+                  "id": "https://remote.test/users/alice#updates/1",
+                  "type": "Update",
+                  "actor": "https://remote.test/users/alice",
+                  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                  "object": {
+                    "id": "https://remote.test/users/alice",
+                    "type": "Person",
+                    "inbox": "https://remote.test/users/alice/inbox",
+                    "name": "Name in the embedded copy"
+                  }
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+        postSigned(body).expectStatus().isAccepted();
+
+        Map<String, Object> row = jdbcClient.sql("""
+                                                 SELECT acct, inbox, name, avatar_url
+                                                 FROM remote_accounts
+                                                 WHERE id = :id
+                                                 """)
+                .param("id", aliceId)
+                .query()
+                .singleRow();
+
+        assertThat(row).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "acct", "alice@remote.test",
+                "inbox", "https://remote.test/inbox",
+                "name", "Alice B.",
+                "avatar_url", "https://files.remote.test/avatars/alice-2.png"));
+        Instant fetchedAt = jdbcClient.sql("SELECT fetched_at FROM remote_accounts WHERE id = :id")
+                .param("id", aliceId)
+                .query((rs, rowNum) -> rs.getObject("fetched_at", OffsetDateTime.class)
+                        .toInstant())
+                .single();
+        assertThat(fetchedAt).isAfter(Instant.parse("2026-10-07T10:00:00Z"));
+    }
+
     private long insertAlice() {
         return jdbcClient.sql("""
                               INSERT INTO remote_accounts (actor_id, acct, inbox, fetched_at)
