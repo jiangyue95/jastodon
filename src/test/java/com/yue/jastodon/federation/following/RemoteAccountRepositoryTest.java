@@ -17,7 +17,9 @@ class RemoteAccountRepositoryTest extends AbstractIntegrationTest {
 
     private static final URI ALICE = URI.create("https://mastodon.example/users/alice");
     private static final URI ALICE_INBOX = URI.create("https://mastodon.example/users/alice/inbox");
+    private static final URI NEW_INBOX = URI.create("https://mastodon.example/inbox");
     private static final URI ALICE_AVATAR = URI.create("https://mastodon.example/avatars/alice.png");
+    private static final URI NEW_AVATAR = URI.create("https://files.mastodon.example/profile/avatars/alice-2.png");
     private static final URI BOB = URI.create("https://mastodon.example/users/bob");
     private static final URI BOB_INBOX = URI.create("https://mastodon.example/users/bob/inbox");
     private static final Instant FETCHED = Instant.parse("2026-10-07T10:00:00Z");
@@ -119,6 +121,98 @@ class RemoteAccountRepositoryTest extends AbstractIntegrationTest {
                 FETCHED);
 
         assertThat(remoteAccountRepository.findByActorId(ALICE)).isEmpty();
+    }
+
+    @Test
+    void updatesTheProfileAndKeepsTheHandle() {
+        long id = remoteAccountRepository.save(
+                ALICE,
+                "alice@mastodon.example",
+                ALICE_INBOX,
+                "Alice",
+                ALICE_AVATAR,
+                FETCHED);
+
+        assertThat(remoteAccountRepository.updateProfile(ALICE, NEW_INBOX, "Alice B.", NEW_AVATAR, REFETCHED))
+                .isTrue();
+
+        assertThat(remoteAccountRepository.findByActorId(ALICE)).contains(new RemoteAccount(
+                id,
+                ALICE,
+                "alice@mastodon.example",
+                NEW_INBOX,
+                "Alice B.",
+                NEW_AVATAR,
+                REFETCHED));
+    }
+
+    @Test
+    void updatingTheProfileClearsARemovedNameAndAvatar() {
+        long id = remoteAccountRepository.save(
+                ALICE,
+                "alice@mastodon.example",
+                ALICE_INBOX,
+                "Alice",
+                ALICE_AVATAR,
+                FETCHED);
+
+        assertThat(remoteAccountRepository.updateProfile(ALICE, ALICE_INBOX, null, null, REFETCHED))
+                .isTrue();
+
+        assertThat(remoteAccountRepository.findByActorId(ALICE)).contains(new RemoteAccount(
+                id,
+                ALICE,
+                "alice@mastodon.example",
+                ALICE_INBOX,
+                null,
+                null,
+                REFETCHED));
+    }
+
+    @Test
+    void updatesNoProfileForAnUnknownActor() {
+        remoteAccountRepository.save(
+                BOB,
+                "bob@mastodon.example",
+                BOB_INBOX,
+                null,
+                null,
+                FETCHED);
+
+        assertThat(remoteAccountRepository.updateProfile(ALICE, NEW_INBOX, "Alice B.", NEW_AVATAR, REFETCHED))
+                .isFalse();
+
+        assertThat(remoteAccountRepository.findByActorId(ALICE)).isEmpty();
+    }
+
+    @Test
+    void updatingAProfileLeavesOtherAccountsUnchanged() {
+        remoteAccountRepository.save(
+                ALICE,
+                "alice@mastodon.example",
+                ALICE_INBOX,
+                "Alice",
+                ALICE_AVATAR,
+                FETCHED);
+        long bobId = remoteAccountRepository.save(
+                BOB,
+                "bob@mastodon.example",
+                BOB_INBOX,
+                "Bob",
+                null,
+                FETCHED);
+
+        assertThat(remoteAccountRepository.updateProfile(ALICE, NEW_INBOX, "Alice B.", NEW_AVATAR, REFETCHED))
+                .isTrue();
+
+        assertThat(remoteAccountRepository.findByActorId(BOB)).contains(new RemoteAccount(
+                bobId,
+                BOB,
+                "bob@mastodon.example",
+                BOB_INBOX,
+                "Bob",
+                null,
+                FETCHED));
     }
 
     @Test

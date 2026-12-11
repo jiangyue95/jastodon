@@ -64,6 +64,10 @@ class RemoteAccountRepository {
                 .optional();
     }
 
+    boolean updateProfile(URI actorId, URI inbox, String name, URI avatarUrl, Instant fetchedAt) {
+        return false;
+    }
+
     static RemoteAccount mapRow(ResultSet rs, int rowNum) throws SQLException {
         String avatarUrl = rs.getString("avatar_url");
         return new RemoteAccount(
