@@ -1,6 +1,7 @@
 package com.yue.jastodon.federation.timeline;
 
 import com.yue.jastodon.AbstractIntegrationTest;
+import com.yue.jastodon.federation.note.NoteCursor;
 import com.yue.jastodon.federation.timeline.HomeTimelineEntry.LocalEntry;
 import com.yue.jastodon.federation.timeline.HomeTimelineEntry.RemoteEntry;
 import com.yue.jastodon.federation.timeline.HomeTimelineEntry.RemoteEntry.Author;
@@ -32,6 +33,7 @@ class HomeTimelineRepositoryTest extends AbstractIntegrationTest {
     private static final UUID REMOTE_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
     private static final UUID OTHER_REMOTE_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
     private static final UUID HIGH_LOCAL_ID = UUID.fromString("9eeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+    private static final UUID MISSING_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
     private static final Instant FETCHED = Instant.parse("2026-10-07T09:00:00Z");
     private static final Instant T10 = Instant.parse("2026-10-07T10:00:00Z");
     private static final Instant T11 = Instant.parse("2026-10-07T11:00:00Z");
@@ -161,6 +163,51 @@ class HomeTimelineRepositoryTest extends AbstractIntegrationTest {
     @Test
     void firstPageIsEmptyWithoutNotes() {
         assertThat(homeTimelineRepository.findFirstPage(20)).isEmpty();
+    }
+
+    @Test
+    void pageAfterACursorHoldsTheOlderNotesOfBothSources() {
+        saveLocal(LOCAL_ID, "first", T10);
+        saveRemote(REMOTE_ID, aliceId, ALICE_NOTE, T11);
+        saveLocal(OTHER_LOCAL_ID, "third", T12);
+        saveRemote(OTHER_REMOTE_ID, aliceId, OTHER_ALICE_NOTE, T13);
+
+        assertThat(homeTimelineRepository.findPageAfter(new NoteCursor(T12, OTHER_LOCAL_ID), 12))
+                .extracting(HomeTimelineEntry::id)
+                .containsExactly(REMOTE_ID, LOCAL_ID);
+    }
+
+    @Test
+    void pageAfterACursorHoldsAtMostTheLimit() {
+        saveLocal(LOCAL_ID, "first", T10);
+        saveRemote(REMOTE_ID, aliceId, ALICE_NOTE, T11);
+        saveLocal(OTHER_LOCAL_ID, "third", T12);
+        saveRemote(OTHER_REMOTE_ID, aliceId, OTHER_ALICE_NOTE, T13);
+
+        assertThat(homeTimelineRepository.findPageAfter(new NoteCursor(T12, OTHER_LOCAL_ID), 1))
+                .extracting(HomeTimelineEntry::id)
+                .containsExactly(REMOTE_ID);
+    }
+
+    @Test
+    void pageAfterACursorSplitsNotesOfTheSameInstantByIdAcrossSources() {
+        saveLocal(LOCAL_ID, "low", T10);
+        saveRemote(REMOTE_ID, aliceId, ALICE_NOTE, T10);
+        saveLocal(HIGH_LOCAL_ID, "high", T10);
+
+        assertThat(homeTimelineRepository.findPageAfter(new NoteCursor(T10, HIGH_LOCAL_ID), 20))
+                .extracting(HomeTimelineEntry::id)
+                .containsExactly(REMOTE_ID, LOCAL_ID);
+    }
+
+    @Test
+    void pageAfterACursorDoesNotNeedItsNoteToExist() {
+        saveLocal(LOCAL_ID, "first", T10);
+        saveRemote(REMOTE_ID, aliceId, ALICE_NOTE, T11);
+
+        assertThat(homeTimelineRepository.findPageAfter(new NoteCursor(T12, MISSING_ID), 20))
+                .extracting(HomeTimelineEntry::id)
+                .containsExactly(REMOTE_ID, LOCAL_ID);
     }
 
     private long insertAccount(URI actorId, String acct, String name, URI avatarUrl) {

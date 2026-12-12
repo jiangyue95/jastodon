@@ -1,5 +1,6 @@
 package com.yue.jastodon.federation.timeline;
 
+import com.yue.jastodon.federation.note.NoteCursor;
 import com.yue.jastodon.federation.timeline.HomeTimelineEntry.LocalEntry;
 import com.yue.jastodon.federation.timeline.HomeTimelineEntry.RemoteEntry;
 import com.yue.jastodon.federation.timeline.HomeTimelineEntry.RemoteEntry.Author;
@@ -61,6 +62,10 @@ class HomeTimelineRepository {
                 .param("limit", limit)
                 .query(HomeTimelineRepository::mapRow)
                 .list();
+    }
+
+    List<HomeTimelineEntry> findPageAfter(NoteCursor after, int limit) {
+        return List.of();
     }
 
     private static HomeTimelineEntry mapRow(ResultSet rs, int rowNum) throws SQLException {
