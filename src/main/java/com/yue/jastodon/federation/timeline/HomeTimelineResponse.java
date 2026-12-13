@@ -1,5 +1,11 @@
 package com.yue.jastodon.federation.timeline;
 
+import com.yue.jastodon.federation.html.HtmlSanitizer;
+import com.yue.jastodon.federation.note.NoteContentRenderer;
+import com.yue.jastodon.federation.note.NoteCursor;
+import com.yue.jastodon.federation.timeline.HomeTimelineEntry.LocalEntry;
+import com.yue.jastodon.federation.timeline.HomeTimelineEntry.RemoteEntry;
+
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +26,32 @@ record HomeTimelineResponse(List<Item> items, String next) {
     }
 
     static HomeTimelineResponse of(HomeTimelinePage page, AuthorResponse ownAuthor) {
-        return new HomeTimelineResponse(List.of(), null);
+        List<Item> items = page.entries().stream()
+                .map(entry -> toItem(entry, ownAuthor))
+                .toList();
+        String next = page.next().map(NoteCursor::encode).orElse(null);
+        return new HomeTimelineResponse(items, next);
+    }
+
+    private static Item toItem(HomeTimelineEntry entry, AuthorResponse ownAuthor) {
+        return switch (entry) {
+            case LocalEntry local -> new Item(
+                    local.id(),
+                    NoteContentRenderer.render(local.content()),
+                    null,
+                    local.published(),
+                    null,
+                    ownAuthor);
+            case RemoteEntry remote -> new Item(
+                    remote.id(),
+                    HtmlSanitizer.sanitize(remote.untrustedHtml()),
+                    remote.summary(),
+                    remote.published(),
+                    remote.url() != null ? remote.url() : remote.uri(),
+                    new AuthorResponse(
+                            remote.author().acct(),
+                            remote.author().name(),
+                            remote.author().avatarUrl()));
+        };
     }
 }
