@@ -7,14 +7,14 @@ import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
 
-record NoteCursor(Instant published, UUID id) {
+public record NoteCursor(Instant published, UUID id) {
 
-    String encode() {
+    public String encode() {
         String raw = published.toString() + "|" + id;
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
-    static Optional<NoteCursor> decode(String value) {
+    public static Optional<NoteCursor> decode(String value) {
         try {
             byte[] bytes = Base64.getUrlDecoder().decode(value);
             String raw = new String(bytes, StandardCharsets.UTF_8);
