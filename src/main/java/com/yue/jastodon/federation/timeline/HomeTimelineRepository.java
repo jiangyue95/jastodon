@@ -12,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -65,7 +66,47 @@ class HomeTimelineRepository {
     }
 
     List<HomeTimelineEntry> findPageAfter(NoteCursor after, int limit) {
-        return List.of();
+        return jdbcClient.sql("""
+                              (SELECT 'LOCAL' AS kind,
+                                      n.id,
+                                      n.content,
+                                      n.published,
+                                      NULL AS uri,
+                                      NULL AS url,
+                                      NULL AS summary,
+                                      NULL AS author_acct,
+                                      NULL AS author_name,
+                                      NULL AS author_avatar_url
+                               FROM notes n
+                               WHERE (n.published, n.id) < (:published, :id)
+                               ORDER BY n.published DESC, n.id DESC
+                               LIMIT :limit)
+                              UNION ALL
+                              (SELECT 'REMOTE',
+                                      r.id,
+                                      r.untrusted_html,
+                                      r.published,
+                                      r.uri,
+                                      r.url,
+                                      r.summary,
+                                      a.acct,
+                                      a.name,
+                                      a.avatar_url
+                               FROM remote_notes r
+                               JOIN remote_accounts a ON a.id = r.remote_account_id
+                               JOIN follows f ON f.remote_account_id = a.id
+                               WHERE f.state = 'ACCEPTED'
+                                 AND (r.published, r.id) < (:published, :id)
+                               ORDER BY r.published DESC, r.id DESC
+                               LIMIT :limit)
+                              ORDER BY published DESC, id DESC
+                              LIMIT :limit
+                              """)
+                .param("published", after.published().atOffset(ZoneOffset.UTC))
+                .param("id", after.id())
+                .param("limit", limit)
+                .query(HomeTimelineRepository::mapRow)
+                .list();
     }
 
     private static HomeTimelineEntry mapRow(ResultSet rs, int rowNum) throws SQLException {
