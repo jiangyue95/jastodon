@@ -599,6 +599,30 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
         verify(remoteNotes).receive(eq(ALICE_ACCOUNT_ID), any());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "javascript://remote.test/%0aalert(1)",
+            "http://remote.test/users/alice/statuses/1"})
+    void rejectsANoteWhoseIdIsNotHttps(String id) {
+        ObjectNode note = note();
+        note.put("id", id);
+
+        assertThatThrownBy(() -> activityHandler.handle(create(note)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Note id is not an https URL");
+        verifyNoInteractions(followedAccounts, remoteNotes);
+    }
+
+    @Test
+    void acceptsAnHttpsNoteIdInAnyLetterCase() {
+        ObjectNode note = note();
+        note.put("id", "HTTPS://remote.test/users/alice/statuses/1");
+
+        activityHandler.handle(create(note));
+
+        verify(remoteNotes).receive(eq(ALICE_ACCOUNT_ID), any());
+    }
+
     @Test
     void rejectsANoteAttributedToAnotherActor() {
         ObjectNode note = note();
