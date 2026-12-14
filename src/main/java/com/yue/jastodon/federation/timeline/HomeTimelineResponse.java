@@ -47,11 +47,15 @@ record HomeTimelineResponse(List<Item> items, String next) {
                     HtmlSanitizer.sanitize(remote.untrustedHtml()),
                     remote.summary(),
                     remote.published(),
-                    remote.url() != null ? remote.url() : remote.uri(),
+                    remote.url() != null ? remote.url() : httpsOrNull(remote.uri()),
                     new AuthorResponse(
                             remote.author().acct(),
                             remote.author().name(),
                             remote.author().avatarUrl()));
         };
+    }
+
+    private static URI httpsOrNull(URI uri) {
+        return "https".equalsIgnoreCase(uri.getScheme()) ? uri : null;
     }
 }

@@ -123,6 +123,21 @@ class HomeTimelineResponseTest {
     }
 
     @Test
+    void hasNoUrlWhenTheUriIsNotHttps() {
+        HomeTimelinePage page = new HomeTimelinePage(List.of(new RemoteEntry(
+                REMOTE_ID,
+                URI.create("javascript://mastodon.example/%0aalert(1)"),
+                null,
+                null,
+                "<p>Hello</p>",
+                T10,
+                new Author("alice@mastodon.example", null, null))),
+                Optional.empty());
+
+        assertThat(HomeTimelineResponse.of(page, ME).items().getFirst().url()).isNull();
+    }
+
+    @Test
     void nextIsTheEncodedCursor() {
         HomeTimelinePage page = new HomeTimelinePage(
                 List.of(new LocalEntry(LOCAL_ID, "first", T10)), Optional.of(new NoteCursor(T10, LOCAL_ID)));
