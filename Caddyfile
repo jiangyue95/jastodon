@@ -9,7 +9,7 @@
     header {
       X-Frame-Options DENY
       X-Content-Type-Options nosniff
-      Content-Security-Policy-Report-Only "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+      Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
     }
     encode zstd gzip
     @assets path /assets/*
