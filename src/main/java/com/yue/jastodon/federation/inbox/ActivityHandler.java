@@ -163,6 +163,9 @@ public class ActivityHandler {
         if (!"Note".equals(note.type())) {
             return;
         }
+        if (!"https".equalsIgnoreCase(note.id().getScheme())) {
+            throw new InvalidActivityException("Note id is not an https URL");
+        }
         if (!create.actor().getHost().equalsIgnoreCase(note.id().getHost())) {
             throw new InvalidActivityException("Note is not on the actor's host");
         }
