@@ -30,6 +30,7 @@ class OutboxIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void storeTwoNotes() {
+        jdbcClient.sql("DELETE FROM likes").update();
         jdbcClient.sql("DELETE FROM notes").update();
         noteRepository.save(new Note(OLDER_ID, "older", Instant.parse("2026-10-07T10:00:00Z")));
         noteRepository.save(new Note(NEWER_ID, "newer", Instant.parse("2026-10-07T11:00:00Z")));

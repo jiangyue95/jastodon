@@ -54,6 +54,7 @@ class NoteServiceTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        jdbcClient.sql("DELETE FROM likes").update();
         jdbcClient.sql("DELETE FROM notes").update();
         jdbcClient.sql("DELETE FROM followers").update();
         jdbcClient.sql("DELETE FROM deliveries").update();
