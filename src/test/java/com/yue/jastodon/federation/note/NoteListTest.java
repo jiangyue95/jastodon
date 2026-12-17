@@ -45,6 +45,7 @@ class NoteListTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        jdbcClient.sql("DELETE FROM likes").update();
         jdbcClient.sql("DELETE FROM notes").update();
         noteRepository.save(new Note(OLDER_ID, "older", Instant.parse("2026-10-07T10:00:00Z")));
         noteRepository.save(new Note(NEWER_ID, "a < b\nc", Instant.parse("2026-10-07T11:00:00Z")));
@@ -90,6 +91,7 @@ class NoteListTest extends AbstractIntegrationTest {
 
     @Test
     void followsNextToTheFollowingPage() throws Exception {
+        jdbcClient.sql("DELETE FROM likes").update();
         jdbcClient.sql("DELETE FROM notes").update();
         for (int i = 0; i < 21; i++) {
             noteRepository.save(new Note(

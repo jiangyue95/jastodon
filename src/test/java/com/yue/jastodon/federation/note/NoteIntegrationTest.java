@@ -29,6 +29,7 @@ class NoteIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void storeOneNote() {
+        jdbcClient.sql("DELETE FROM likes").update();
         jdbcClient.sql("DELETE FROM notes").update();
         noteRepository.save(new Note(ID, "a < b\nc", Instant.parse("2026-10-07T10:00:00Z")));
     }

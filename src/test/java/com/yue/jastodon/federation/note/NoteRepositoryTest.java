@@ -36,6 +36,7 @@ class NoteRepositoryTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void emptyTable() {
+        jdbcClient.sql("DELETE FROM likes").update();
         jdbcClient.sql("DELETE FROM notes").update();
     }
 

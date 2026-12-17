@@ -37,6 +37,7 @@ class HomeTimelineServiceTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        jdbcClient.sql("DELETE FROM likes").update();
         jdbcClient.sql("DELETE FROM notes").update();
         jdbcClient.sql("DELETE FROM tombstones").update();
         jdbcClient.sql("DELETE FROM remote_notes").update();
