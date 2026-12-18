@@ -4,6 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.core.io.Resource;
 
 import java.net.URI;
+import java.util.Optional;
 import java.util.UUID;
 
 @ConfigurationProperties(prefix = "jastodon.federation")
@@ -49,7 +50,29 @@ public record FederationProperties(String username, URI baseUrl, Resource privat
         if (id == null) {
             throw new IllegalArgumentException("Note id must not be null");
         }
-        return URI.create(actorId() + "/statuses/" + id);
+        return URI.create(statusesPrefix() + id);
+    }
+
+    public Optional<UUID> noteUuid(URI noteUri) {
+        if (noteUri == null) {
+            throw new IllegalArgumentException("Note URI must not be null");
+        }
+        String url = noteUri.toString();
+        String prefix = statusesPrefix();
+        if (!url.startsWith(prefix)) {
+            return Optional.empty();
+        }
+        String rest = url.substring(prefix.length());
+        UUID id;
+        try {
+            id = UUID.fromString(rest);
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
+        if (!id.toString().equals(rest)) {
+            return Optional.empty();
+        }
+        return Optional.of(id);
     }
 
     private static boolean isOrigin(URI uri) {
@@ -59,5 +82,9 @@ public record FederationProperties(String username, URI baseUrl, Resource privat
                 && uri.getRawPath().isEmpty()
                 && uri.getRawQuery() == null
                 && uri.getRawFragment() == null;
+    }
+
+    private String statusesPrefix() {
+        return actorId() +  "/statuses/";
     }
 }
