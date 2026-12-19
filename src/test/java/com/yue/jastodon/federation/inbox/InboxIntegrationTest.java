@@ -38,6 +38,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -53,6 +54,7 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
     private static final KeyPair REMOTE_KEY_PAIR = TestKeys.generateRsaKeyPair();
     private static final URI OUR_FOLLOW_ID =
             URI.create("https://jastodon.test/users/yue#follows/5f1d7a3e-2b8c-4e6f-9a01-3c4d5e6f7a8b");
+    private static final String MY_NOTE_ID = "7c0e4a52-3f1d-4b8e-9a6c-2d5f8e1b0a93";
 
     @Autowired
     RestTestClient client;
@@ -74,6 +76,8 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void remoteKeyIsKnown() {
+        jdbcClient.sql("DELETE FROM likes").update();
+        jdbcClient.sql("DELETE FROM notes").update();
         jdbcClient.sql("DELETE FROM followers").update();
         jdbcClient.sql("DELETE FROM follows").update();
         jdbcClient.sql("DELETE FROM tombstones").update();
@@ -509,6 +513,39 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
         assertThat(fetchedAt).isAfter(Instant.parse("2026-10-07T10:00:00Z"));
     }
 
+    @Test
+    void signedLikeStoresTheLike() {
+        insertMyNote();
+
+        postSigned(likeJson().getBytes(StandardCharsets.UTF_8)).expectStatus().isAccepted();
+
+        assertThat(countAlicesLikes()).isEqualTo(1);
+    }
+
+    @Test
+    void signedUndoOfALikeRemovesIt() {
+        insertMyNote();
+        postSigned(likeJson().getBytes(StandardCharsets.UTF_8)).expectStatus().isAccepted();
+        byte[] undo = """
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "https://remote.test/users/alice#likes/1/undo",
+                  "type": "Undo",
+                  "actor": "https://remote.test/users/alice",
+                  "object": {
+                    "id": "https://remote.test/users/alice#likes/1",
+                    "type": "Like",
+                    "actor": "https://remote.test/users/alice",
+                    "object": "https://jastodon.test/users/yue/statuses/7c0e4a52-3f1d-4b8e-9a6c-2d5f8e1b0a93"
+                  }
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+        postSigned(undo).expectStatus().isAccepted();
+
+        assertThat(countAlicesLikes()).isZero();
+    }
+
     private long insertAlice() {
         return jdbcClient.sql("""
                               INSERT INTO remote_accounts (actor_id, acct, inbox, fetched_at)
@@ -559,6 +596,34 @@ class InboxIntegrationTest extends AbstractIntegrationTest {
                 .param("published", Instant.parse("2026-10-07T09:59:59Z").atOffset(ZoneOffset.UTC))
                 .param("receivedAt", Instant.parse("2026-10-07T10:00:01Z").atOffset(ZoneOffset.UTC))
                 .update();
+    }
+
+    private void insertMyNote() {
+        jdbcClient.sql("INSERT INTO notes (id, content, published) VALUES (:id, :content, :published)")
+                .param("id", UUID.fromString(MY_NOTE_ID))
+                .param("content", "my note")
+                .param("published", Instant.parse("2026-10-07T09:00:00Z").atOffset(ZoneOffset.UTC))
+                .update();
+    }
+
+    private long countAlicesLikes() {
+        return jdbcClient.sql("SELECT COUNT(*) FROM likes WHERE note_id = :noteId AND actor_id = :actorId")
+                .param("noteId", UUID.fromString(MY_NOTE_ID))
+                .param("actorId", REMOTE_ACTOR.toString())
+                .query(Long.class)
+                .single();
+    }
+
+    private static String likeJson() {
+        return """
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "https://remote.test/users/alice#likes/1",
+                  "type": "Like",
+                  "actor": "https://remote.test/users/alice",
+                  "object": "https://jastodon.test/users/yue/statuses/7c0e4a52-3f1d-4b8e-9a6c-2d5f8e1b0a93"
+                }
+                """;
     }
 
     private RestTestClient.ResponseSpec postSigned(byte[] body) {

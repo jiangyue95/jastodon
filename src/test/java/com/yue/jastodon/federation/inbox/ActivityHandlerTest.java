@@ -7,6 +7,7 @@ import com.yue.jastodon.federation.follower.FollowerRepository;
 import com.yue.jastodon.federation.following.FollowReplies;
 import com.yue.jastodon.federation.following.FollowedAccounts;
 import com.yue.jastodon.federation.following.RemoteAccounts;
+import com.yue.jastodon.federation.note.NoteLikes;
 import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
@@ -42,6 +43,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -68,6 +70,10 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
     private static final URI NOTE_ID = URI.create("https://remote.test/users/alice/statuses/1");
     private static final URI NOTE_URL = URI.create("https://remote.test/@alice/1");
     private static final long ALICE_ACCOUNT_ID = 42L;
+    private static final URI MY_NOTE =
+            URI.create("https://jastodon.test/users/yue/statuses/7c0e4a52-3f1d-4b8e-9a6c-2d5f8e1b0a93");
+    private static final URI LIKE_ID = URI.create("https://remote.test/users/alice#likes/1");
+    private static final URI UNDO_LIKE_ID = URI.create("https://remote.test/users/alice#likes/1/undo");
     private static final String PUBLIC_NOTE = """
             {
               "id": "https://remote.test/users/alice/statuses/1",
@@ -116,6 +122,9 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
     @MockitoBean
     RemoteAccounts remoteAccounts;
 
+    @MockitoBean
+    NoteLikes noteLikes;
+
     @BeforeEach
     void setUp() {
         jdbcClient.sql("DELETE FROM followers").update();
@@ -125,6 +134,7 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
         when(followedAccounts.acceptedAccountId(ALICE)).thenReturn(Optional.of(ALICE_ACCOUNT_ID));
         when(remoteNotes.receive(anyLong(), any())).thenReturn(ReceiveResult.STORED);
         when(remoteAccounts.refresh(ALICE)).thenReturn(true);
+        when(noteLikes.unlike(any(), any())).thenReturn(true);
     }
 
     @Test
@@ -136,10 +146,10 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
 
     @Test
     void ignoresOtherActivityTypes() {
-        activityHandler.handle(new IncomingActivity(FOLLOW_ID, "Like", ALICE, ActivityObject.reference(YUE)));
+        activityHandler.handle(new IncomingActivity(FOLLOW_ID, "Announce", ALICE, ActivityObject.reference(YUE)));
 
         assertThat(followerRepository.findAll()).isEmpty();
-        verifyNoInteractions(remoteActorFetcher);
+        verifyNoInteractions(remoteActorFetcher, noteLikes);
     }
 
     @Test
@@ -303,9 +313,10 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
                 UNDO_ID,
                 "Undo",
                 ALICE,
-                new ActivityObject(FOLLOW_ID, "Like", ALICE, YUE)));
+                new ActivityObject(FOLLOW_ID, "Announce", ALICE, YUE)));
 
         assertThat(followerRepository.findAll()).containsExactly(ALICE_FOLLOWER);
+        verifyNoInteractions(noteLikes);
     }
 
     @Test
@@ -859,6 +870,118 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
                 .isInstanceOf(RetryLaterException.class)
                 .hasMessage("Cannot fetch actor https://remote.test/users/alice")
                 .cause().isSameAs(failure);
+    }
+
+    @Test
+    void likeOfAMastodonShapeIsPassedOn() {
+        IncomingActivity like = jsonMapper.readValue("""
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "%s",
+                  "type": "Like",
+                  "actor": "%s",
+                  "object": "%s"
+                }
+                """.formatted(LIKE_ID, ALICE, MY_NOTE), IncomingActivity.class);
+
+        activityHandler.handle(like);
+
+        verify(noteLikes).like(ALICE, MY_NOTE);
+    }
+
+    @Test
+    void likeOfAnEmbeddedObjectIsPassedOn() {
+        activityHandler.handle(new IncomingActivity(LIKE_ID, "Like", ALICE,
+                new ActivityObject(MY_NOTE, "Note", null, null)));
+
+        verify(noteLikes).like(ALICE, MY_NOTE);
+    }
+
+    @Test
+    void rejectsLikeWithoutObject() {
+        assertThatThrownBy(() -> activityHandler.handle(new IncomingActivity(LIKE_ID, "Like", ALICE, null)))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Like has no object id");
+        verifyNoInteractions(noteLikes);
+    }
+
+    @Test
+    void rejectsLikeWhoseObjectHasNoId() {
+        IncomingActivity like = new IncomingActivity(LIKE_ID, "Like", ALICE,
+                new ActivityObject(null, "Note", null, null));
+
+        assertThatThrownBy(() -> activityHandler.handle(like))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Like has no object id");
+        verifyNoInteractions(noteLikes);
+    }
+
+    @Test
+    void undoOfAMastodonLikeUnlikesTheNote(CapturedOutput output) {
+        IncomingActivity undo = jsonMapper.readValue("""
+                {
+                  "@context": "https://www.w3.org/ns/activitystreams",
+                  "id": "%s",
+                  "type": "Undo",
+                  "actor": "%s",
+                  "object": {
+                    "id": "%s",
+                    "type": "Like",
+                    "actor": "%s",
+                    "object": "%s"
+                  }
+                }
+                """.formatted(UNDO_LIKE_ID, ALICE, LIKE_ID, ALICE, MY_NOTE), IncomingActivity.class);
+
+        activityHandler.handle(undo);
+
+        verify(noteLikes).unlike(ALICE, MY_NOTE);
+        verify(followerRepository, never()).remove(any(), any());
+        assertThat(output).doesNotContain("Undo matched no");
+    }
+
+    @Test
+    void logsAnUndoThatMatchesNoLike(CapturedOutput output) {
+        when(noteLikes.unlike(ALICE, MY_NOTE)).thenReturn(false);
+
+        activityHandler.handle(new IncomingActivity(UNDO_LIKE_ID, "Undo", ALICE,
+                new ActivityObject(LIKE_ID, "Like", ALICE, MY_NOTE)));
+
+        assertThat(output).contains("Undo matched no like: actor=https://remote.test/users/alice, "
+                + "note=https://jastodon.test/users/yue/statuses/7c0e4a52-3f1d-4b8e-9a6c-2d5f8e1b0a93");
+    }
+
+    @Test
+    void rejectsUndoOfALikeWithoutActor() {
+        IncomingActivity undo = new IncomingActivity(UNDO_LIKE_ID, "Undo", ALICE,
+                new ActivityObject(LIKE_ID, "Like", null, MY_NOTE));
+
+        assertThatThrownBy(() -> activityHandler.handle(undo))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Undone Like has no actor");
+        verifyNoInteractions(noteLikes);
+    }
+
+    @Test
+    void rejectsUndoOfAnotherActorsLike() {
+        IncomingActivity undo = new IncomingActivity(UNDO_LIKE_ID, "Undo", ALICE,
+                new ActivityObject(LIKE_ID, "Like", BOB, MY_NOTE));
+
+        assertThatThrownBy(() -> activityHandler.handle(undo))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Undone Like actor does not match the Undo actor");
+        verifyNoInteractions(noteLikes);
+    }
+
+    @Test
+    void rejectsUndoOfALikeWithoutObject() {
+        IncomingActivity undo = new IncomingActivity(UNDO_LIKE_ID, "Undo", ALICE,
+                new ActivityObject(LIKE_ID, "Like", ALICE, null));
+
+        assertThatThrownBy(() -> activityHandler.handle(undo))
+                .isInstanceOf(InvalidActivityException.class)
+                .hasMessage("Undone Like has no object");
+        verifyNoInteractions(noteLikes);
     }
 
     private ObjectNode note() {
