@@ -7,6 +7,7 @@ import com.yue.jastodon.federation.follower.FollowerRepository;
 import com.yue.jastodon.federation.following.FollowReplies;
 import com.yue.jastodon.federation.following.FollowedAccounts;
 import com.yue.jastodon.federation.following.RemoteAccounts;
+import com.yue.jastodon.federation.note.NoteLikes;
 import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
@@ -41,6 +42,7 @@ public class ActivityHandler {
     private final FollowedAccounts followedAccounts;
     private final RemoteNotes remoteNotes;
     private final RemoteAccounts remoteAccounts;
+    private final NoteLikes noteLikes;
 
     public ActivityHandler(
             FederationProperties federationProperties,
@@ -53,7 +55,8 @@ public class ActivityHandler {
             FollowReplies followReplies,
             FollowedAccounts followedAccounts,
             RemoteNotes remoteNotes,
-            RemoteAccounts remoteAccounts) {
+            RemoteAccounts remoteAccounts,
+            NoteLikes noteLikes) {
         this.federationProperties = federationProperties;
         this.remoteActorFetcher = remoteActorFetcher;
         this.followerRepository = followerRepository;
@@ -65,6 +68,7 @@ public class ActivityHandler {
         this.followedAccounts = followedAccounts;
         this.remoteNotes = remoteNotes;
         this.remoteAccounts = remoteAccounts;
+        this.noteLikes = noteLikes;
     }
 
     public void handle(IncomingActivity activity) {
@@ -82,6 +86,8 @@ public class ActivityHandler {
             handleDelete(activity);
         } else if ("Update".equals(activity.type())) {
             handleUpdate(activity);
+        } else if ("Like".equals(activity.type())) {
+            handleLike(activity);
         }
     }
 
@@ -110,6 +116,10 @@ public class ActivityHandler {
             throw new InvalidActivityException("Undo has no object id");
         }
         if (undo.object().type() != null) {
+            if ("Like".equals(undo.object().type())) {
+                handleUndoLike(undo);
+                return;
+            }
             if (!"Follow".equals(undo.object().type())) {
                 return;
             }
@@ -220,6 +230,29 @@ public class ActivityHandler {
         }
         if (!refreshed) {
             log.info("Update from an unknown account: actor={}", update.actor());
+        }
+    }
+
+    private void handleLike(IncomingActivity like) {
+        if (like.object() == null || like.object().id() == null) {
+            throw new InvalidActivityException("Like has no object id");
+        }
+        noteLikes.like(like.actor(), like.object().id());
+    }
+
+    private void handleUndoLike(IncomingActivity undo) {
+        ActivityObject like = undo.object();
+        if (like.actor() == null) {
+            throw new InvalidActivityException("Undone Like has no actor");
+        }
+        if (!undo.actor().equals(like.actor())) {
+            throw new InvalidActivityException("Undone Like actor does not match the Undo actor");
+        }
+        if (like.object() == null) {
+            throw new InvalidActivityException("Undone Like has no object");
+        }
+        if (!noteLikes.unlike(undo.actor(), like.object())) {
+            log.info("Undo matched no like: actor={}, note={}", undo.actor(), like.object());
         }
     }
 
