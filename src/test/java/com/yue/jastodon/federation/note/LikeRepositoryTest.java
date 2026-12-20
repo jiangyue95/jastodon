@@ -11,6 +11,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import java.net.URI;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -127,6 +129,45 @@ class LikeRepositoryTest extends AbstractIntegrationTest {
 
         boolean secondDeleted = likeRepository.remove(NOTE_ID, ALICE);
         assertThat(secondDeleted).isFalse();
+    }
+
+    @Test
+    void countsTheLikesOfEachNote() {
+        likeRepository.save(NOTE_ID, ALICE, LIKED_AT);
+        likeRepository.save(NOTE_ID, BOB, LIKED_AT);
+        likeRepository.save(OTHER_NOTE_ID, ALICE, LIKED_AT);
+
+        Map<UUID, Long> counts = likeRepository.countByNoteIds(List.of(NOTE_ID, OTHER_NOTE_ID));
+
+        assertThat(counts).isEqualTo(Map.of(NOTE_ID, 2L, OTHER_NOTE_ID, 1L));
+    }
+
+    @Test
+    void leavesOutANoteWithoutLikes() {
+        likeRepository.save(NOTE_ID, ALICE, LIKED_AT);
+
+        Map<UUID, Long> counts = likeRepository.countByNoteIds(List.of(NOTE_ID, OTHER_NOTE_ID));
+
+        assertThat(counts).isEqualTo(Map.of(NOTE_ID, 1L));
+    }
+
+    @Test
+    void countsOnlyTheGivenNotes() {
+        likeRepository.save(NOTE_ID, ALICE, LIKED_AT);
+        likeRepository.save(OTHER_NOTE_ID, ALICE, LIKED_AT);
+
+        Map<UUID, Long> counts = likeRepository.countByNoteIds(List.of(NOTE_ID));
+
+        assertThat(counts).isEqualTo(Map.of(NOTE_ID, 1L));
+    }
+
+    @Test
+    void countsNothingForNoNotes() {
+        likeRepository.save(NOTE_ID, ALICE, LIKED_AT);
+
+        Map<UUID, Long> counts = likeRepository.countByNoteIds(List.of());
+
+        assertThat(counts).isEmpty();
     }
 
     private long countLikes() {

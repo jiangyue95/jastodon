@@ -19,6 +19,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +32,8 @@ class NoteServiceTest extends AbstractIntegrationTest {
     private static final Clock CLOCK =
             Clock.fixed(Instant.parse("2026-10-07T10:00:00.123456789Z"), ZoneOffset.UTC);
     private static final Instant FIRST = Instant.parse("2026-10-07T10:00:00Z");
+    private static final URI ALICE = URI.create("https://remote.test/users/alice");
+    private static final URI BOB = URI.create("https://remote.test/users/bob");
 
     @Autowired
     NoteRepository noteRepository;
@@ -50,6 +53,9 @@ class NoteServiceTest extends AbstractIntegrationTest {
     @Autowired
     JsonMapper jsonMapper;
 
+    @Autowired
+    LikeRepository likeRepository;
+
     NoteService noteService;
 
     @BeforeEach
@@ -65,7 +71,8 @@ class NoteServiceTest extends AbstractIntegrationTest {
                 followerRepository,
                 deliveryRepository,
                 federationProperties,
-                jsonMapper);
+                jsonMapper,
+                new NoteLikes(noteRepository, likeRepository, federationProperties, CLOCK));
     }
 
     @Test
@@ -167,6 +174,33 @@ class NoteServiceTest extends AbstractIntegrationTest {
         visited.addAll(third.notes());
         assertThat(visited).containsExactlyElementsOf(newestFirst);
         assertThat(third.next()).isEmpty();
+    }
+
+    @Test
+    void pageCarriesTheLikeCountsOfItsNotes() {
+        List<Note> newestFirst = saveNotes(3);
+        Note newest = newestFirst.get(0);
+        Note oldest = newestFirst.get(2);
+        likeRepository.save(newest.id(), ALICE, FIRST);
+        likeRepository.save(newest.id(), BOB, FIRST);
+        likeRepository.save(oldest.id(), ALICE, FIRST);
+
+        NotePage page = noteService.firstPage();
+
+        assertThat(page.likeCounts()).isEqualTo(Map.of(newest.id(), 2L, oldest.id(), 1L));
+    }
+
+    @Test
+    void likeCountsCoverOnlyTheNotesOnThePage() {
+        List<Note> newestFirst = saveNotes(21);
+        Note twentieth = newestFirst.get(19);
+        Note twentyFirst = newestFirst.get(20);
+        likeRepository.save(twentieth.id(), ALICE, FIRST);
+        likeRepository.save(twentyFirst.id(), ALICE, FIRST);
+
+        NotePage page = noteService.firstPage();
+
+        assertThat(page.likeCounts()).isEqualTo(Map.of(twentieth.id(), 1L));
     }
 
     private static Follower follower(String name) {
