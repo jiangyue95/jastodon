@@ -12,6 +12,7 @@ import tools.jackson.databind.JsonNode;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,7 +34,7 @@ class HomeTimelineResponseTest {
     @Test
     void mapsMyOwnNoteToRenderedHtmlWithMeAsTheAuthor() {
         HomeTimelinePage page = new HomeTimelinePage(
-                List.of(new LocalEntry(LOCAL_ID, "a < b\nc", T10)), Optional.empty());
+                List.of(new LocalEntry(LOCAL_ID, "a < b\nc", T10)), Optional.empty(), Map.of(LOCAL_ID, 2L));
 
         assertThat(json(HomeTimelineResponse.of(page, ME))).isEqualTo(jsonMapper.readTree("""
                 {
@@ -44,6 +45,7 @@ class HomeTimelineResponseTest {
                       "summary": null,
                       "published": "2026-10-07T10:00:00Z",
                       "url": null,
+                      "likeCount": 2,
                       "author": {
                         "acct": "yue@jastodon.test",
                         "name": "yue",
@@ -57,6 +59,14 @@ class HomeTimelineResponseTest {
     }
 
     @Test
+    void myNoteWithoutLikesHasALikeCountOfZero() {
+        HomeTimelinePage page = new HomeTimelinePage(
+                List.of(new LocalEntry(LOCAL_ID, "hello", T10)), Optional.empty(), Map.of());
+
+        assertThat(HomeTimelineResponse.of(page, ME).items().getFirst().likeCount()).isEqualTo(0L);
+    }
+
+    @Test
     void mapsARemoteNoteToSanitisedHtmlWithItsAuthor() {
         HomeTimelinePage page = new HomeTimelinePage(List.of(new RemoteEntry(
                 REMOTE_ID,
@@ -66,7 +76,8 @@ class HomeTimelineResponseTest {
                 "<p>Hello <script>alert(1)</script><b>world</b></p>",
                 T10,
                 new Author("alice@mastodon.example", "Alice", ALICE_AVATAR))),
-                Optional.empty());
+                Optional.empty(),
+                Map.of());
 
         assertThat(json(HomeTimelineResponse.of(page, ME))).isEqualTo(jsonMapper.readTree("""
                 {
@@ -77,6 +88,7 @@ class HomeTimelineResponseTest {
                       "summary": "Spoilers",
                       "published": "2026-10-07T10:00:00Z",
                       "url": "https://mastodon.example/@alice/1",
+                      "likeCount": null,
                       "author": {
                         "acct": "alice@mastodon.example",
                         "name": "Alice",
@@ -99,7 +111,8 @@ class HomeTimelineResponseTest {
                 "<p>Hello</p>",
                 T10,
                 new Author("alice@mastodon.example", null, null))),
-                Optional.empty());
+                Optional.empty(),
+                Map.of());
 
         assertThat(json(HomeTimelineResponse.of(page, ME))).isEqualTo(jsonMapper.readTree("""
                 {
@@ -110,6 +123,7 @@ class HomeTimelineResponseTest {
                       "summary": null,
                       "published": "2026-10-07T10:00:00Z",
                       "url": "https://mastodon.example/users/alice/statuses/1",
+                      "likeCount": null,
                       "author": {
                         "acct": "alice@mastodon.example",
                         "name": null,
@@ -132,7 +146,8 @@ class HomeTimelineResponseTest {
                 "<p>Hello</p>",
                 T10,
                 new Author("alice@mastodon.example", null, null))),
-                Optional.empty());
+                Optional.empty(),
+                Map.of());
 
         assertThat(HomeTimelineResponse.of(page, ME).items().getFirst().url()).isNull();
     }
@@ -140,7 +155,7 @@ class HomeTimelineResponseTest {
     @Test
     void nextIsTheEncodedCursor() {
         HomeTimelinePage page = new HomeTimelinePage(
-                List.of(new LocalEntry(LOCAL_ID, "first", T10)), Optional.of(new NoteCursor(T10, LOCAL_ID)));
+                List.of(new LocalEntry(LOCAL_ID, "first", T10)), Optional.of(new NoteCursor(T10, LOCAL_ID)), Map.of());
 
         assertThat(HomeTimelineResponse.of(page, ME).next())
                 .isEqualTo("MjAyNi0xMC0wN1QxMDowMDowMFp8MTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTEx");
