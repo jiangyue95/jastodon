@@ -22,8 +22,12 @@ import tools.jackson.databind.json.JsonMapper;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Component
 public class ActivityHandler {
@@ -43,6 +47,7 @@ public class ActivityHandler {
     private final RemoteNotes remoteNotes;
     private final RemoteAccounts remoteAccounts;
     private final NoteLikes noteLikes;
+    private final Map<String, ActivityTypeHandler> handlersByType;
 
     public ActivityHandler(
             FederationProperties federationProperties,
@@ -56,7 +61,8 @@ public class ActivityHandler {
             FollowedAccounts followedAccounts,
             RemoteNotes remoteNotes,
             RemoteAccounts remoteAccounts,
-            NoteLikes noteLikes) {
+            NoteLikes noteLikes,
+            List<ActivityTypeHandler> handlers) {
         this.federationProperties = federationProperties;
         this.remoteActorFetcher = remoteActorFetcher;
         this.followerRepository = followerRepository;
@@ -69,9 +75,17 @@ public class ActivityHandler {
         this.remoteNotes = remoteNotes;
         this.remoteAccounts = remoteAccounts;
         this.noteLikes = noteLikes;
+        this.handlersByType = handlers.stream()
+                .collect(Collectors.toMap(ActivityTypeHandler::type, Function.identity()));
     }
 
     public void handle(IncomingActivity activity) {
+        ActivityTypeHandler handler = handlersByType.get(activity.type());
+        if (handler != null) {
+            handler.handle(activity);
+            return;
+        }
+
         if ("Follow".equals(activity.type())) {
             handleFollow(activity);
         } else if ("Undo".equals(activity.type())) {
@@ -86,8 +100,6 @@ public class ActivityHandler {
             handleDelete(activity);
         } else if ("Update".equals(activity.type())) {
             handleUpdate(activity);
-        } else if ("Like".equals(activity.type())) {
-            handleLike(activity);
         }
     }
 
@@ -231,13 +243,6 @@ public class ActivityHandler {
         if (!refreshed) {
             log.info("Update from an unknown account: actor={}", update.actor());
         }
-    }
-
-    private void handleLike(IncomingActivity like) {
-        if (like.object() == null || like.object().id() == null) {
-            throw new InvalidActivityException("Like has no object id");
-        }
-        noteLikes.like(like.actor(), like.object().id());
     }
 
     private void handleUndoLike(IncomingActivity undo) {
