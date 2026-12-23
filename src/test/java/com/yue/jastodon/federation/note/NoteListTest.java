@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.net.URI;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -43,6 +44,9 @@ class NoteListTest extends AbstractIntegrationTest {
     @Autowired
     JsonMapper jsonMapper;
 
+    @Autowired
+    LikeRepository likeRepository;
+
     @BeforeEach
     void setUp() {
         jdbcClient.sql("DELETE FROM likes").update();
@@ -53,6 +57,9 @@ class NoteListTest extends AbstractIntegrationTest {
 
     @Test
     void listsTheNotesNewestFirst() throws Exception {
+        likeRepository.save(NEWER_ID, URI.create("https://remote.test/users/alice"), Instant.parse("2026-10-07T12:00:00Z"));
+        likeRepository.save(NEWER_ID, URI.create("https://remote.test/users/bob"), Instant.parse("2026-10-07T12:00:00Z"));
+
         String body = mockMvc.perform(get("/notes")
                 .with(oauth2Login()))
                 .andExpect(status().isOk())
@@ -68,13 +75,15 @@ class NoteListTest extends AbstractIntegrationTest {
                       "id": "9b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
                       "content": "a < b\\nc",
                       "published": "2026-10-07T11:00:00Z",
-                      "url": "https://jastodon.test/users/yue/statuses/9b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
+                      "url": "https://jastodon.test/users/yue/statuses/9b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+                      "likeCount": 2
                     },
                     {
                       "id": "0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b",
                       "content": "older",
                       "published": "2026-10-07T10:00:00Z",
-                      "url": "https://jastodon.test/users/yue/statuses/0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b"
+                      "url": "https://jastodon.test/users/yue/statuses/0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b",
+                      "likeCount": 0
                     }
                   ],
                   "next": null

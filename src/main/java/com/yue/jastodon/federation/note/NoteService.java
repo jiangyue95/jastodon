@@ -12,7 +12,9 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 class NoteService {
@@ -26,6 +28,7 @@ class NoteService {
     private final DeliveryRepository deliveryRepository;
     private final FederationProperties federationProperties;
     private final JsonMapper jsonMapper;
+    private final NoteLikes noteLikes;
 
     NoteService(
             NoteRepository noteRepository,
@@ -34,7 +37,8 @@ class NoteService {
             FollowerRepository followerRepository,
             DeliveryRepository deliveryRepository,
             FederationProperties federationProperties,
-            JsonMapper jsonMapper) {
+            JsonMapper jsonMapper,
+            NoteLikes noteLikes) {
         this.noteRepository = noteRepository;
         this.idGenerator = idGenerator;
         this.clock = clock;
@@ -42,6 +46,7 @@ class NoteService {
         this.deliveryRepository = deliveryRepository;
         this.federationProperties = federationProperties;
         this.jsonMapper = jsonMapper;
+        this.noteLikes = noteLikes;
     }
 
     @Transactional
@@ -64,13 +69,18 @@ class NoteService {
         return toPage(noteRepository.findPageAfter(cursor, PAGE_SIZE + 1));
     }
 
-    private static NotePage toPage(List<Note> fetched) {
+    private NotePage toPage(List<Note> fetched) {
+        List<Note> notes;
+        Optional<NoteCursor> next;
         if (fetched.size() <= PAGE_SIZE) {
-            return new NotePage(fetched, Optional.empty());
+            notes = fetched;
+            next = Optional.empty();
+        } else {
+            notes = fetched.subList(0, PAGE_SIZE);
+            Note last = notes.getLast();
+            next = Optional.of(new NoteCursor(last.published(), last.id()));
         }
-        List<Note> notes = fetched.subList(0, PAGE_SIZE);
-        Note last = notes.getLast();
-        NoteCursor cursor = new NoteCursor(last.published(), last.id());
-        return new NotePage(notes, Optional.of(cursor));
+        Map<UUID, Long> likeCounts = noteLikes.countsFor(notes.stream().map(Note::id).toList());
+        return new NotePage(notes, next, likeCounts);
     }
 }

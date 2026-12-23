@@ -16,6 +16,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -53,7 +54,8 @@ class HomeTimelineControllerTest extends AbstractIntegrationTest {
     void servesTheFirstPageWithMeAsTheAuthorOfMyNotes() throws Exception {
         when(homeTimelineService.firstPage()).thenReturn(new HomeTimelinePage(
                 List.of(new LocalEntry(LOCAL_ID, "hello", T10)),
-                Optional.of(new NoteCursor(T10, LOCAL_ID))));
+                Optional.of(new NoteCursor(T10, LOCAL_ID)),
+                Map.of(LOCAL_ID, 3L)));
         when(avatars.currentUrl("yue")).thenReturn(Optional.of(MY_AVATAR));
 
         String body = mockMvc.perform(get("/timelines/home")
@@ -73,6 +75,7 @@ class HomeTimelineControllerTest extends AbstractIntegrationTest {
                       "summary": null,
                       "published": "2026-10-07T10:00:00Z",
                       "url": null,
+                      "likeCount": 3,
                       "author": {
                         "acct": "yue@jastodon.test",
                         "name": "yue",
@@ -89,7 +92,8 @@ class HomeTimelineControllerTest extends AbstractIntegrationTest {
     void servesNoAvatarWhenNoneIsStored() throws Exception {
         when(homeTimelineService.firstPage()).thenReturn(new HomeTimelinePage(
                 List.of(new LocalEntry(LOCAL_ID, "hello", T10)),
-                Optional.empty()));
+                Optional.empty(),
+                Map.of()));
 
         String body = mockMvc.perform(get("/timelines/home")
                         .with(oauth2Login()))
@@ -110,7 +114,7 @@ class HomeTimelineControllerTest extends AbstractIntegrationTest {
     @Test
     void passesTheCursorToTheService() throws Exception {
         when(homeTimelineService.pageAfter(new NoteCursor(T10, LOCAL_ID)))
-                .thenReturn(new HomeTimelinePage(List.of(), Optional.empty()));
+                .thenReturn(new HomeTimelinePage(List.of(), Optional.empty(), Map.of()));
 
         mockMvc.perform(get("/timelines/home")
                         .param("cursor", CURSOR)

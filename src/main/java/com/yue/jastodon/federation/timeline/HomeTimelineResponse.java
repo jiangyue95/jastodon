@@ -9,6 +9,7 @@ import com.yue.jastodon.federation.timeline.HomeTimelineEntry.RemoteEntry;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 record HomeTimelineResponse(List<Item> items, String next) {
@@ -19,6 +20,7 @@ record HomeTimelineResponse(List<Item> items, String next) {
             String summary,
             Instant published,
             URI url,
+            Long likeCount,
             AuthorResponse author) {
     }
 
@@ -27,13 +29,13 @@ record HomeTimelineResponse(List<Item> items, String next) {
 
     static HomeTimelineResponse of(HomeTimelinePage page, AuthorResponse ownAuthor) {
         List<Item> items = page.entries().stream()
-                .map(entry -> toItem(entry, ownAuthor))
+                .map(entry -> toItem(entry, ownAuthor, page.likeCounts()))
                 .toList();
         String next = page.next().map(NoteCursor::encode).orElse(null);
         return new HomeTimelineResponse(items, next);
     }
 
-    private static Item toItem(HomeTimelineEntry entry, AuthorResponse ownAuthor) {
+    private static Item toItem(HomeTimelineEntry entry, AuthorResponse ownAuthor, Map<UUID, Long> likeCounts) {
         return switch (entry) {
             case LocalEntry local -> new Item(
                     local.id(),
@@ -41,6 +43,7 @@ record HomeTimelineResponse(List<Item> items, String next) {
                     null,
                     local.published(),
                     null,
+                    likeCounts.getOrDefault(local.id(), 0L),
                     ownAuthor);
             case RemoteEntry remote -> new Item(
                     remote.id(),
@@ -48,6 +51,7 @@ record HomeTimelineResponse(List<Item> items, String next) {
                     remote.summary(),
                     remote.published(),
                     remote.url() != null ? remote.url() : httpsOrNull(remote.uri()),
+                    null,
                     new AuthorResponse(
                             remote.author().acct(),
                             remote.author().name(),

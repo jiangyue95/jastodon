@@ -6,6 +6,8 @@ import org.springframework.stereotype.Component;
 import java.net.URI;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -42,5 +44,9 @@ public class NoteLikes {
             return false;
         }
         return likeRepository.remove(noteId.get(), actorId);
+    }
+
+    public Map<UUID, Long> countsFor(Collection<UUID> noteIds) {
+        return likeRepository.countByNoteIds(noteIds);
     }
 }

@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class HomeTimelineServiceTest extends AbstractIntegrationTest {
 
     private static final URI ALICE = URI.create("https://mastodon.example/users/alice");
+    private static final URI BOB = URI.create("https://mastodon.example/users/bob");
     private static final Instant FIRST = Instant.parse("2026-10-07T10:00:00Z");
 
     @Autowired
@@ -105,6 +107,44 @@ class HomeTimelineServiceTest extends AbstractIntegrationTest {
         assertThat(third.next()).isEmpty();
     }
 
+    @Test
+    void pageCarriesTheLikeCountsOfMyNotes() {
+        List<UUID> newestFirst = saveEntries(3);
+        UUID myNewest = newestFirst.get(0);
+        UUID myOldest = newestFirst.get(2);
+        like(myNewest, ALICE);
+        like(myNewest, BOB);
+        like(myOldest, ALICE);
+
+        HomeTimelinePage page = homeTimelineService.firstPage();
+
+        assertThat(page.likeCounts()).isEqualTo(Map.of(myNewest, 2L, myOldest, 1L));
+    }
+
+    @Test
+    void likeCountsCoverOnlyTheEntriesOnThePage() {
+        List<UUID> newestFirst = saveEntries(21);
+        UUID nineteenth = newestFirst.get(18);
+        UUID twentyFirst = newestFirst.get(20);
+        like(nineteenth, ALICE);
+        like(twentyFirst, ALICE);
+
+        HomeTimelinePage first = homeTimelineService.firstPage();
+        HomeTimelinePage second = homeTimelineService.pageAfter(first.next().orElseThrow());
+
+        assertThat(first.likeCounts()).isEqualTo(Map.of(nineteenth, 1L));
+        assertThat(second.likeCounts()).isEqualTo(Map.of(twentyFirst, 1L));
+    }
+
+    private void like(UUID noteId, URI actorId) {
+        jdbcClient.sql("INSERT INTO likes (note_id, actor_id, liked_at) VALUES (:noteId, :actorId, :likedAt)")
+                .param("noteId", noteId)
+                .param("actorId", actorId.toString())
+                .param("likedAt", FIRST.atOffset(ZoneOffset.UTC))
+                .update();
+    }
+
+    /** Entries with an even number are my own notes, entries with an odd number are Alice's. */
     private List<UUID> saveEntries(int count) {
         List<UUID> ids = new ArrayList<>();
         for (int i = 0; i < count; i++) {

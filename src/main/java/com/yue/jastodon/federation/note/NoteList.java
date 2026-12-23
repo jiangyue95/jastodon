@@ -13,7 +13,8 @@ record NoteList(List<Item> notes, String next) {
             UUID id,
             String content,
             Instant published,
-            URI url) {
+            URI url,
+            long likeCount) {
     }
 
     static NoteList of(NotePage page, FederationProperties federation) {
@@ -22,7 +23,8 @@ record NoteList(List<Item> notes, String next) {
                         note.id(),
                         note.content(),
                         note.published(),
-                        federation.noteId(note.id())))
+                        federation.noteId(note.id()),
+                        page.likeCounts().getOrDefault(note.id(), 0L)))
                 .toList();
 
         String next = page.next().map(NoteCursor::encode).orElse(null);
