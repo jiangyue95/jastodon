@@ -4,14 +4,10 @@ import com.yue.jastodon.federation.FederationProperties;
 import com.yue.jastodon.federation.delivery.DeliveryRepository;
 import com.yue.jastodon.federation.follower.Follower;
 import com.yue.jastodon.federation.follower.FollowerRepository;
-import com.yue.jastodon.federation.following.FollowedAccounts;
-import com.yue.jastodon.federation.following.RemoteAccounts;
 import com.yue.jastodon.federation.note.NoteLikes;
 import com.yue.jastodon.federation.remote.RemoteActor;
 import com.yue.jastodon.federation.remote.RemoteActorFetcher;
 import com.yue.jastodon.federation.remote.RemoteFetchException;
-import com.yue.jastodon.federation.timeline.IncomingNote;
-import com.yue.jastodon.federation.timeline.RemoteNotes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -23,8 +19,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -32,7 +26,6 @@ import java.util.stream.Collectors;
 public class ActivityHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ActivityHandler.class);
-    private static final Set<String> ACTOR_TYPES = Set.of("Application", "Group", "Organization", "Person", "Service");
 
     private final FederationProperties federationProperties;
     private final RemoteActorFetcher remoteActorFetcher;
@@ -41,9 +34,6 @@ public class ActivityHandler {
     private final JsonMapper jsonMapper;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
-    private final FollowedAccounts followedAccounts;
-    private final RemoteNotes remoteNotes;
-    private final RemoteAccounts remoteAccounts;
     private final NoteLikes noteLikes;
     private final Map<String, ActivityTypeHandler> handlersByType;
 
@@ -55,9 +45,6 @@ public class ActivityHandler {
             JsonMapper jsonMapper,
             Clock clock,
             TransactionTemplate transactionTemplate,
-            FollowedAccounts followedAccounts,
-            RemoteNotes remoteNotes,
-            RemoteAccounts remoteAccounts,
             NoteLikes noteLikes,
             List<ActivityTypeHandler> handlers) {
         this.federationProperties = federationProperties;
@@ -67,9 +54,6 @@ public class ActivityHandler {
         this.jsonMapper = jsonMapper;
         this.clock = clock;
         this.transactionTemplate = transactionTemplate;
-        this.followedAccounts = followedAccounts;
-        this.remoteNotes = remoteNotes;
-        this.remoteAccounts = remoteAccounts;
         this.noteLikes = noteLikes;
         this.handlersByType = handlers.stream()
                 .collect(Collectors.toMap(ActivityTypeHandler::type, Function.identity()));
@@ -86,10 +70,6 @@ public class ActivityHandler {
             handleFollow(activity);
         } else if ("Undo".equals(activity.type())) {
             handleUndo(activity);
-        } else if ("Create".equals(activity.type())) {
-            handleCreate(activity);
-        } else if ("Update".equals(activity.type())) {
-            handleUpdate(activity);
         }
     }
 
@@ -140,67 +120,6 @@ public class ActivityHandler {
         }
         if (!followerRepository.remove(undo.actor(), undo.object().id())) {
             log.info("Undo matched no follower: actor={}, follow={}", undo.actor(), undo.object().id());
-        }
-    }
-
-    private void handleCreate(IncomingActivity create) {
-        ActivityObject note = create.object();
-        if (note == null || note.id() == null) {
-            throw new InvalidActivityException("Create has no object id");
-        }
-        if (!"Note".equals(note.type())) {
-            return;
-        }
-        if (!"https".equalsIgnoreCase(note.id().getScheme())) {
-            throw new InvalidActivityException("Note id is not an https URL");
-        }
-        if (!create.actor().getHost().equalsIgnoreCase(note.id().getHost())) {
-            throw new InvalidActivityException("Note is not on the actor's host");
-        }
-        if (note.isAttributedToOtherThan(create.actor())) {
-            throw new InvalidActivityException("Note is attributed to another actor");
-        }
-        if (note.content() == null || note.content().isBlank() || note.isReply() || !note.isPublic()) {
-            return;
-        }
-        Optional<Long> accountId = followedAccounts.acceptedAccountId(create.actor());
-        if (accountId.isEmpty()) {
-            log.info("Create from an account that is not followed: actor={}, note={}", create.actor(), note.id());
-            return;
-        }
-        IncomingNote incoming = new IncomingNote(
-                note.id(),
-                note.urlHref(),
-                note.summary(),
-                note.content(),
-                note.publishedInstant());
-        switch(remoteNotes.receive(accountId.get(), incoming)) {
-            case STORED -> {
-            }
-            case ALREADY_STORED -> log.info("Create of a note that is already stored: note={}", note.id());
-            case DELETED -> log.info("Create of a deleted note: actor={}, note={}", create.actor(), note.id());
-        }
-    }
-
-    private void handleUpdate(IncomingActivity update) {
-        ActivityObject object = update.object();
-        if (object == null || object.id() == null) {
-            throw new InvalidActivityException("Update has no object id");
-        }
-        if (object.type() == null || !ACTOR_TYPES.contains(object.type())) {
-            return;
-        }
-        if (!update.actor().equals(object.id())) {
-            throw new InvalidActivityException("Updated actor does not match the Update actor");
-        }
-        boolean refreshed;
-        try {
-            refreshed = remoteAccounts.refresh(update.actor());
-        } catch (RemoteFetchException e) {
-            throw new RetryLaterException("Cannot fetch actor " + update.actor(), e);
-        }
-        if (!refreshed) {
-            log.info("Update from an unknown account: actor={}", update.actor());
         }
     }
 
