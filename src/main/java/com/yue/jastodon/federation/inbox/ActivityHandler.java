@@ -90,14 +90,10 @@ public class ActivityHandler {
             handleFollow(activity);
         } else if ("Undo".equals(activity.type())) {
             handleUndo(activity);
-        } else if ("Accept".equals(activity.type())) {
-            handleAccept(activity);
         } else if ("Reject".equals(activity.type())) {
             handleReject(activity);
         } else if ("Create".equals(activity.type())) {
             handleCreate(activity);
-        } else if ("Delete".equals(activity.type())) {
-            handleDelete(activity);
         } else if ("Update".equals(activity.type())) {
             handleUpdate(activity);
         }
@@ -153,18 +149,6 @@ public class ActivityHandler {
         }
     }
 
-    private void handleAccept(IncomingActivity accept) {
-        if (accept.object() == null || accept.object().id() == null) {
-            throw new InvalidActivityException("Accept has no object id");
-        }
-        if (accept.object().type() != null && !"Follow".equals(accept.object().type())) {
-            return;
-        }
-        if (!followReplies.accept(accept.actor(), accept.object().id())) {
-            log.info("Accept matched no follow request: actor={}, follow={}", accept.actor(), accept.object().id());
-        }
-    }
-
     private void handleReject(IncomingActivity reject) {
         if (reject.object() == null || reject.object().id() == null) {
             throw new InvalidActivityException("Reject has no object id");
@@ -214,13 +198,6 @@ public class ActivityHandler {
             case ALREADY_STORED -> log.info("Create of a note that is already stored: note={}", note.id());
             case DELETED -> log.info("Create of a deleted note: actor={}, note={}", create.actor(), note.id());
         }
-    }
-
-    private void handleDelete(IncomingActivity delete) {
-        if (delete.object() == null || delete.object().id() == null) {
-            throw new InvalidActivityException("Delete has no object id");
-        }
-        remoteNotes.delete(delete.actor(), delete.object().id());
     }
 
     private void handleUpdate(IncomingActivity update) {

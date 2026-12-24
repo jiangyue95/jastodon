@@ -8,7 +8,7 @@ class LikeHandler implements ActivityTypeHandler{
 
     private final NoteLikes noteLikes;
 
-    LikeHandler(NoteLikes noteLikes){
+    LikeHandler(NoteLikes noteLikes) {
         this.noteLikes = noteLikes;
     }
 
