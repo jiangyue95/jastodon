@@ -153,6 +153,14 @@ class ActivityHandlerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void ignoresAnActivityWithoutAType() {
+        activityHandler.handle(new IncomingActivity(FOLLOW_ID, null, ALICE, ActivityObject.reference(YUE)));
+
+        assertThat(followerRepository.findAll()).isEmpty();
+        verifyNoInteractions(remoteActorFetcher, noteLikes);
+    }
+
+    @Test
     void ignoresFollowOfSomeoneElse() {
         activityHandler.handle(new IncomingActivity(
                 FOLLOW_ID,
